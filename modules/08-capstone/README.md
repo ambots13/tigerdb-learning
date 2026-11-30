@@ -2,6 +2,53 @@
 
 # Module 08 · Capstone: a complete pipeline
 
+## Guided lab: Which site should the dashboard flag?
+
+**Try it:** `npm run study 08` or select this module in the browser's Guided lab.
+
+A reading has a sensor ID and a temperature, but no site name. The sensors table maps each ID to a site. Join on that key before grouping, or the measurements have no location.
+
+**Predict:** After grouping by site, does one row describe a device, a sample, or an entire location?
+
+```sql
+SELECT s.site, count(*) AS samples
+FROM readings AS r JOIN sensors AS s USING (sensor_id)
+GROUP BY s.site ORDER BY s.site;
+```
+
+<details><summary>Read the result</summary>
+
+Each count is the number of measurements at that site, not the number of devices. Grouping by site pools the devices. To rank sites by heat rather than reporting frequency, change what you aggregate.
+
+</details>
+
+**Your turn:** Identify the site with the highest recorded temperature. Return site and peak, one row. Break temperature ties by site name ascending.
+
+<details><summary>Hint</summary>
+
+Use max(r.temperature) for each group, then order the groups before limiting the answer.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT s.site, max(r.temperature) AS peak
+FROM readings AS r JOIN sensors AS s USING (sensor_id)
+GROUP BY s.site
+ORDER BY peak DESC, s.site LIMIT 1;
+```
+
+</details>
+
+## Hardcore: A green dashboard hides a silent device
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Reconstruct a dashboard during the outage**.
+
+As of that instant, return each enrolled sensor_id and status: never_seen if it had no reading yet, stale if its latest reading was more than ten minutes old, otherwise fresh. Order by sensor_id.
+
+## Full workshop
+
 Assemble everything into one production-shaped pipeline: ingest, rollup, compress, retain, query.
 
 **Run it:** `npm run lesson 08` · ~12 min
@@ -224,6 +271,8 @@ LIMIT 5;
 
 One hypertable, one continuous aggregate, three policies. That is the whole pipeline: ingest stays plain SQL, the dashboard reads pre-computed rollups, storage shrinks automatically after a week, and data expires on schedule without anyone running a cron job.
 
+<details><summary>The complete telemetry lifecycle</summary>
+
 ```mermaid
 flowchart LR
   VEHICLES["Vehicle telemetry"] -->|INSERT| RAW["fleet_telemetry hypertable"]
@@ -241,7 +290,9 @@ flowchart LR
   class REFRESH,COLUMN,RETAIN lifecycle
 ```
 
-_Writes enter one hypertable, dashboard history comes from a maintained rollup, and policies manage storage over time._
+Writes enter one hypertable, dashboard history comes from a maintained rollup, and policies manage storage over time.
+
+</details>
 
 ```sql
 SELECT

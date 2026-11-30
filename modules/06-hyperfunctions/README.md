@@ -2,6 +2,62 @@
 
 # Module 06 · Hyperfunctions for analytics
 
+## Guided lab: How much energy was used if the meter restarted?
+
+**Try it:** `npm run study 06` or select this module in the browser's Guided lab.
+
+A cumulative meter reports a running total, not consumption per sample. These successive readings are 10, 15, 2 and 6 kWh. A drop represents a reset to zero, not energy flowing backward.
+
+**Predict:** Subtract the first value from the last. Is that a plausible total consumption?
+
+```sql
+WITH meter(t, kwh) AS (VALUES
+  (timestamptz '2025-01-01 00:00+00', 10.0),
+  (timestamptz '2025-01-01 01:00+00', 15.0),
+  (timestamptz '2025-01-01 02:00+00', 2.0),
+  (timestamptz '2025-01-01 03:00+00', 6.0)
+)
+SELECT delta(counter_agg(t, kwh::float8)) AS used FROM meter;
+```
+
+<details><summary>Read the result</summary>
+
+The answer is 11: five before the reset, two since zero, then four more. counter_agg summarizes an ordered counter and delta reads its increase. This interpretation would be wrong for temperature, where a fall is not a reset.
+
+</details>
+
+**Your turn:** Keep the readings. Report both the number of resets as resets and the energy used as used.
+
+<details><summary>Hint</summary>
+
+Use the num_resets accessor on the same counter_agg summary.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH meter(t, kwh) AS (VALUES
+  (timestamptz '2025-01-01 00:00+00', 10.0),
+  (timestamptz '2025-01-01 01:00+00', 15.0),
+  (timestamptz '2025-01-01 02:00+00', 2.0),
+  (timestamptz '2025-01-01 03:00+00', 6.0)
+)
+SELECT num_resets(counter_agg(t, kwh::float8)) AS resets,
+       delta(counter_agg(t, kwh::float8)) AS used
+FROM meter;
+```
+
+</details>
+
+## Hardcore: The meter bill went negative
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Hand billing a counter audit, not a sum of meter displays**.
+
+Using counter_agg, return sensor_id, resets and used_kwh over all available observations per sensor. Round the observed increase to two decimals and order by sensor_id.
+
+## Full workshop
+
 Fill gaps, measure counters and rates, and compute percentiles without dragging raw rows around.
 
 **Run it:** `npm run lesson 06` · ~11 min
@@ -35,22 +91,7 @@ ORDER BY bucket;
 
 gapfill emits a row for every bucket in the requested range, whether or not data exists. The range comes from the WHERE clause, so it needs explicit start and end bounds on the time column.
 
-> **Everyday analogy — Put the missing pages back into a calendar**
-
-```mermaid
-flowchart LR
-  BEFORE["Calendar has Monday, Wednesday, Thursday"] --> GAP["Add the missing dated page"]
-  GAP --> AFTER["Monday, Tuesday blank, Wednesday, Thursday"]
-  AFTER --> CHOICE["Leave Tuesday blank or estimate a value later"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef blank fill:#3d2020,stroke:#f85149,color:#ffffff
-  class GAP main
-  class CHOICE blank
-```
-
-_A calendar should show every day, even when nothing happened on Tuesday._
-
-> **Back to the database** Calendar pages are time buckets. Existing notes are measured values. gapfill restores missing bucket rows, while the value stays blank or NULL until you choose how to fill it.
+<details><summary>Gapfill creates the missing time buckets</summary>
 
 ```mermaid
 flowchart LR
@@ -73,7 +114,9 @@ flowchart LR
   class AFTER complete
 ```
 
-_The original query omits empty hours; gapfill restores the complete time axis and leaves missing values as NULL._
+The original query omits empty hours; gapfill restores the complete time axis and leaves missing values as NULL.
+
+</details>
 
 ```sql
 SELECT

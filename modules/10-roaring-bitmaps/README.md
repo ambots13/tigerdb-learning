@@ -2,6 +2,53 @@
 
 # Module 10 · Roaring bitmaps
 
+## Guided lab: How many visitors came back in both hours?
+
+**Try it:** `npm run study 10` or select this module in the browser's Guided lab.
+
+A count forgets who visited. A bitmap keeps membership: here the four positions represent users A, B, C and D, and 1 means present. Use four visible bits to learn the operation before applying it to compressed integer sets in the workshop.
+
+**Predict:** Hour one saw A and B (1100); hour two saw B and C (0110). Is the two-hour audience four people?
+
+```sql
+WITH visits(first_hour, second_hour) AS (VALUES (B'1100', B'0110'))
+SELECT first_hour | second_hour AS either_hour,
+       bit_count(first_hour | second_hour) AS people
+FROM visits;
+```
+
+<details><summary>Read the result</summary>
+
+Bitwise OR gives 1110: A, B and C. B appears in both hours but occupies only one position. Roaring bitmaps use the same union idea without requiring a visible bit string for every ID.
+
+</details>
+
+**Your turn:** Return the membership bits for repeat visitors as both_hours and their count as returning. Use the same two hours.
+
+<details><summary>Hint</summary>
+
+Bitwise AND (&) keeps a position only if it is set in both inputs.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH visits(a, b) AS (VALUES (B'1100', B'0110'))
+SELECT a & b AS both_hours, bit_count(a & b) AS returning
+FROM visits;
+```
+
+</details>
+
+## Hardcore: Returning users were counted as new
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Build an independent oracle for a bitmap dashboard**.
+
+Compare the hour immediately before outage_start with the hour starting there (start inclusive, end exclusive). Return one row with new_devices, returning_devices and gone_devices. Count each device once per hour.
+
+## Full workshop
+
 Store integer id sets as compressed bitmaps, then answer exact distinct, overlap, and churn questions from rollups.
 
 **Run it:** `npm run lesson 10` · ~12 min
@@ -19,23 +66,7 @@ Suppose hour 1 contains users {1, 2} and hour 2 contains {2, 3}. Adding the two 
 
 A roaring bitmap keeps the integer members of the set in compressed form. That lets PostgreSQL combine the sets first and count them afterward.
 
-> **Everyday analogy — Combine sticker books before counting children**
-
-```mermaid
-flowchart LR
-  BOOK1["Morning stickers: Ana, Sam"] --> MERGE["Combine matching child stickers"]
-  BOOK2["Afternoon stickers: Sam, Leo"] --> MERGE
-  MERGE --> UNIQUE["Ana, Sam, Leo"]
-  UNIQUE --> COUNT["3 children, not 4"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef good fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class MERGE main
-  class UNIQUE,COUNT good
-```
-
-_Two class lists both contain Sam. Counting each list separately counts Sam twice._
-
-> **Back to the database** Each sticker book is one time bucket, each numbered child is a member ID, and combining unique stickers is a bitmap union. Count only after duplicate stickers merge.
+<details><summary>Why distinct counts do not add up</summary>
 
 ```mermaid
 flowchart LR
@@ -51,7 +82,9 @@ flowchart LR
   class SUM,WRONG bad
 ```
 
-_User 2 occurs in both hours, so adding hourly counts double-counts that user._
+User 2 occurs in both hours, so adding hourly counts double-counts that user.
+
+</details>
 
 ```sql
 SELECT
@@ -132,6 +165,8 @@ A continuous aggregate is a stored time-based rollup maintained by TimescaleDB. 
 
 This is the key move: a distinct count cannot be combined later, but a set can.
 
+<details><summary>From raw visits to a reusable exact rollup</summary>
+
 ```mermaid
 flowchart LR
   RAW["Raw visit rows"] -->|group by hour| BUILD["rb_build_agg(user_id)"]
@@ -146,7 +181,9 @@ flowchart LR
   class H1,H2,H3,RANGE state
 ```
 
-_Each hour stores membership once; larger time ranges union those hourly sets before counting._
+Each hour stores membership once; larger time ranges union those hourly sets before counting.
+
+</details>
 
 ```sql
 CREATE MATERIALIZED VIEW visits_hourly
@@ -203,6 +240,8 @@ Call yesterday P (previous) and today C (current). Translate the business words 
 
 lag(users) places yesterday's bitmap in prev beside today's bitmap. Predict 3,000 returning, 1,000 churned, and 1,000 new users for each pair of full days.
 
+<details><summary>Retention and churn as set operations</summary>
+
 ```mermaid
 flowchart TD
   P["Yesterday P: 1, 2, 3"] --> RETURNING["In both days: 2, 3 are returning"]
@@ -221,7 +260,9 @@ flowchart TD
   class CHURNED,NEW changed
 ```
 
-_The operand order determines whether a member is classified as churned or new._
+The operand order determines whether a member is classified as churned or new.
+
+</details>
 
 ```sql
 WITH daily AS (

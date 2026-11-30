@@ -35,6 +35,7 @@ export function flattenPlan(node, depth = 0, out = []) {
     depth,
     label: label(node),
     estimated: node['Plan Rows'] === undefined ? null : node['Plan Rows'],
+    rowsPerLoop: node['Actual Rows'] ?? null,
     actual,
     neverExecuted,
     loops,

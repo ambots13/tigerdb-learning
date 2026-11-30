@@ -11,6 +11,7 @@
     "db:psql": "./scripts/db.sh psql",
     "seed": "node src/seed.mjs",
     "lesson": "node src/cli.mjs",
+    "study": "node src/cli.mjs --guided",
     "lessons": "node src/cli.mjs list",
     "play": "node src/web/server.mjs",
     "docs": "node src/docs.mjs",

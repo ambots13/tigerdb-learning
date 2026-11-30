@@ -1,4 +1,25 @@
 export default {
+  guide: {
+    question: 'Which stored hour becomes stale after a late arrival?',
+    context: 'A device uploads an old reading at 14:05. A continuous aggregate groups by measurement time, not upload time. A refresh limited to recent hours may therefore miss the correction.',
+    predict: 'Both readings arrived together. Will correcting the 13:00 summary fix both?',
+    sql: `WITH late(measured, arrived) AS (VALUES
+  (timestamptz '2025-01-01 09:59+00', timestamptz '2025-01-01 14:05+00'),
+  (timestamptz '2025-01-01 13:02+00', timestamptz '2025-01-01 14:05+00')
+)
+SELECT time_bucket('1 hour', measured) AS bucket, arrived - measured AS delay
+FROM late ORDER BY bucket;`,
+    read: 'The affected hours start at 09:00 and 13:00. Refreshing only [13:00,14:00) misses the older bucket. A refresh window must cover whole buckets; its start needs to account for the lateness you intend to support.',
+    task: 'Find the smallest single refresh window that covers both complete hours. Return one row with refresh_start and refresh_end; the end is exclusive.',
+    hint: 'Use the earliest bucket start and one hour after the latest bucket start.',
+    solution: `WITH late(measured) AS (VALUES
+  (timestamptz '2025-01-01 09:59+00'),
+  (timestamptz '2025-01-01 13:02+00')
+)
+SELECT time_bucket('1 hour', min(measured)) AS refresh_start,
+       time_bucket('1 hour', max(measured)) + interval '1 hour' AS refresh_end
+FROM late;`,
+  },
   title: 'Continuous aggregates in production',
   duration: '11 min',
   summary: 'The backfill trap: why a rollup can silently disagree with your raw data, and how to fix it.',

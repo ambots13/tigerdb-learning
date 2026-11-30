@@ -324,7 +324,7 @@ WHERE n.nspname = 'public' AND c.relname = 'readings';`,
               'Use the result to propose one index and state which query would verify it.',
             ], ['Runnable SQL and a falsifiable index hypothesis.'],
             ['09-src-pg-indexes'], {
-              starterSql: `SELECT sensor_id, /* count and time bounds */ FROM readings GROUP BY sensor_id;`,
+              starterSql: `SELECT sensor_id, count(*) AS rows FROM readings GROUP BY sensor_id;`,
               hint: 'Use count(*), min(time), and max(time), then order by sensor_id.',
               solution: `SELECT sensor_id, count(*) AS rows, min(time) AS first_seen, max(time) AS last_seen
 FROM readings
@@ -703,8 +703,8 @@ ORDER BY p.oid::regprocedure::text;`,
               'Explain why summing daily distinct counts cannot produce range-wide distinct membership.',
             ], ['A returning count per adjacent day pair and a short non-additivity proof.'],
             ['10-src-pgxn'], {
-              starterSql: `WITH daily AS (SELECT date_trunc('day', time) AS day, /* set */ FROM readings GROUP BY 1)
-SELECT /* adjacent overlap */ FROM daily;`,
+              starterSql: `SELECT date_trunc('day', time) AS day, array_agg(DISTINCT sensor_id) AS ids
+FROM readings WHERE time >= now() - INTERVAL '4 days' GROUP BY 1 ORDER BY day;`,
               hint: 'Use arrays only as an oracle: expand both with unnest and intersect them.',
               solution: `WITH daily AS (
   SELECT date_trunc('day', time) AS day,
@@ -1045,7 +1045,7 @@ FROM affected;`,
               'Explain why true lateness requires both event time and ingestion time.',
             ], ['Per-sensor age values and a statement that they are not true arrival latency.'],
             ['11-src-refresh'], {
-              starterSql: `SELECT sensor_id, /* latest event and age */ FROM readings GROUP BY sensor_id;`,
+              starterSql: `SELECT sensor_id, max(time) AS latest_event FROM readings GROUP BY sensor_id;`,
               hint: 'Use max(time) and now() - max(time).',
               solution: `SELECT sensor_id, max(time) AS latest_event, now() - max(time) AS age
 FROM readings
@@ -1203,7 +1203,8 @@ ORDER BY readings DESC, s.site, s.model;`,
               'Explain how a mutable site attribute would require effective dating or fact-level snapshotting.',
             ], ['An anomaly count per sensor and a history-preservation recommendation.'],
             ['12-src-schema'], {
-              starterSql: `SELECT s.sensor_id, /* anomaly count */ FROM sensors s JOIN readings r USING (sensor_id) GROUP BY 1;`,
+              starterSql: `SELECT s.sensor_id, count(*) AS all_readings
+FROM sensors s JOIN readings r USING (sensor_id) GROUP BY s.sensor_id;`,
               hint: 'Use FILTER where r.time::date < s.installed_at.',
               solution: `SELECT s.sensor_id,
        count(*) FILTER (WHERE r.time::date < s.installed_at) AS pre_install_readings
@@ -1379,8 +1380,8 @@ ORDER BY previous_time;`,
               'Explain how the first and last observations affect a requested three-day duration.',
             ], ['An ordered transition list and an edge-semantics note.'],
             ['13-src-state'], {
-              starterSql: `WITH states AS (SELECT time, /* state and previous state */ FROM readings WHERE sensor_id = 4)
-SELECT * FROM states WHERE /* changed */;`,
+              starterSql: `SELECT time, battery, CASE WHEN battery > 75 THEN 'ok' ELSE 'low' END AS state
+FROM readings WHERE sensor_id = 4 ORDER BY time LIMIT 20;`,
               hint: 'Compute state in one CTE, then lag(state) in a second CTE.',
               solution: `WITH classified AS (
   SELECT time, CASE WHEN battery > 75 THEN 'ok' ELSE 'low' END AS state
@@ -1541,7 +1542,8 @@ SELECT avg(temperature) FROM readings;`,
               'Compute total actual rows and an estimate ratio while explaining LIMIT caveats.',
             ], ['A numeric ratio and a caveat if execution short-circuited.'],
             ['14-src-sql-explain'], {
-              starterSql: `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT /* bounded readings query */;`,
+              starterSql: `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+SELECT time, temperature FROM readings WHERE sensor_id = 5 ORDER BY time DESC LIMIT 100;`,
               hint: 'Use a direct SELECT plan; JSON is returned to the client and needs no helper function.',
               solution: `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)
 SELECT sensor_id, time, temperature

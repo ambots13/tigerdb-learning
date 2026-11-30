@@ -2,6 +2,56 @@
 
 # Module 01 · Hypertables & chunks
 
+## Guided lab: Where did yesterday’s readings go?
+
+**Try it:** `npm run study 01` or select this module in the browser's Guided lab.
+
+The app writes to one table, readings. TimescaleDB stores its rows in smaller tables called chunks. A timestamp belongs to the chunk whose start it reaches but whose end it has not reached.
+
+**Predict:** Two chunks meet at midnight. Which one owns a reading stamped exactly at midnight?
+
+```sql
+SELECT chunk_name, range_start, range_end
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+ORDER BY range_start DESC
+LIMIT 3;
+```
+
+<details><summary>Read the result</summary>
+
+Compare the end of the second row to the start of the first. On the seeded fleet they touch. At that boundary the newer chunk owns the reading. A query restricted to the older interval can skip the newer chunk.
+
+</details>
+
+**Your turn:** Find the oldest chunk of readings. Return just chunk_name and range_start, one row.
+
+<details><summary>Hint</summary>
+
+Start with the same catalog rows. Which direction puts the earliest start first?
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT chunk_name, range_start
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+ORDER BY range_start
+LIMIT 1;
+```
+
+</details>
+
+## Hardcore: A boundary reading belongs to two chunks
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Locate the chunk that owns the newest event**.
+
+For public.readings, return chunk_name and latest (the maximum reading time) for the chunk that owns that event.
+
+## Full workshop
+
 Create a hypertable, watch chunks appear, and see the planner skip the ones it does not need.
 
 **Run it:** `npm run lesson 01` · ~8 min
@@ -17,24 +67,7 @@ Create a hypertable, watch chunks appear, and see the planner skip the ones it d
 
 A hypertable looks and behaves like an ordinary table: you INSERT, SELECT, UPDATE and DELETE with standard SQL. Underneath, rows are automatically partitioned by time into chunks. The only new thing here is the WITH (tsdb.hypertable) clause. The first timestamp column becomes the partitioning column unless you name one explicitly.
 
-> **Everyday analogy — One toy box label, several drawers**
-
-```mermaid
-flowchart LR
-  KID["You hand over a toy dated Week 3"] --> CABINET["Toy cabinet called conditions"]
-  CABINET --> D1["Week 1 drawer"]
-  CABINET --> D2["Week 2 drawer"]
-  CABINET --> D3["Week 3 drawer"]
-  D3 --> FOUND["Toy goes into the matching drawer"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef chosen fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class CABINET main
-  class D3,FOUND chosen
-```
-
-_You say “put away my toy,” and the cabinet chooses the drawer marked for that week._
-
-> **Back to the database** The cabinet label is the hypertable. Each dated drawer is a chunk. The toy’s date tells TimescaleDB which chunk receives the row.
+<details><summary>One logical hypertable, many physical time chunks</summary>
 
 ```mermaid
 flowchart TD
@@ -51,7 +84,9 @@ flowchart TD
   class C1,C2,C3 physical
 ```
 
-_Applications use one table while TimescaleDB routes each row to the chunk covering its timestamp._
+Applications use one table while TimescaleDB routes each row to the chunk covering its timestamp.
+
+</details>
 
 ```sql
 DROP TABLE IF EXISTS conditions;

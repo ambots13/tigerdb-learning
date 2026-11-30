@@ -1,4 +1,19 @@
 export default {
+  guide: {
+    question: 'Would a smaller index still cover the alert query?',
+    context: 'A partial index contains only rows matching its WHERE clause. Imagine indexing temperatures above 25. A query may rely on that index alone for its matches only if its filter guarantees they are all in the index.',
+    predict: 'Which of these samples would be missing from an index defined with temperature > 25?',
+    sql: `WITH samples(temperature) AS (VALUES (24), (25), (26), (31))
+SELECT temperature, temperature > 25 AS in_index
+FROM samples ORDER BY temperature;`,
+    read: '24 and 25 are absent. An alert for readings above 30 needs only indexed rows, but an alert starting at 25 would miss the boundary row. Eligibility does not guarantee the planner will choose the index.',
+    task: 'The new alert fires at 25 or higher. Using the sample values, return only the temperature values the new alert needs that the old index omits, in ascending order.',
+    hint: 'Combine the new predicate with the negation of the old one.',
+    solution: `WITH samples(temperature) AS (VALUES (24), (25), (26), (31))
+SELECT temperature FROM samples
+WHERE temperature >= 25 AND NOT (temperature > 25)
+ORDER BY temperature;`,
+  },
   title: 'The index toolbox',
   duration: '12 min',
   summary: 'Every index type you can put on a hypertable, what each one costs, and when it wins.',

@@ -1,4 +1,19 @@
 export default {
+  guide: {
+    question: 'How many visitors came back in both hours?',
+    context: 'A count forgets who visited. A bitmap keeps membership: here the four positions represent users A, B, C and D, and 1 means present. Use four visible bits to learn the operation before applying it to compressed integer sets in the workshop.',
+    predict: 'Hour one saw A and B (1100); hour two saw B and C (0110). Is the two-hour audience four people?',
+    sql: `WITH visits(first_hour, second_hour) AS (VALUES (B'1100', B'0110'))
+SELECT first_hour | second_hour AS either_hour,
+       bit_count(first_hour | second_hour) AS people
+FROM visits;`,
+    read: 'Bitwise OR gives 1110: A, B and C. B appears in both hours but occupies only one position. Roaring bitmaps use the same union idea without requiring a visible bit string for every ID.',
+    task: 'Return the membership bits for repeat visitors as both_hours and their count as returning. Use the same two hours.',
+    hint: 'Bitwise AND (&) keeps a position only if it is set in both inputs.',
+    solution: `WITH visits(a, b) AS (VALUES (B'1100', B'0110'))
+SELECT a & b AS both_hours, bit_count(a & b) AS returning
+FROM visits;`,
+  },
   title: 'Roaring bitmaps',
   duration: '12 min',
   summary: 'Store integer id sets as compressed bitmaps, then answer exact distinct, overlap, and churn questions from rollups.',

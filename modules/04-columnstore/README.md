@@ -2,6 +2,53 @@
 
 # Module 04 · Hypercore: the columnstore
 
+## Guided lab: Is this table actually using columnar storage?
+
+**Try it:** `npm run study 04` or select this module in the browser's Guided lab.
+
+A hypertable can mix recent chunks stored as rows with older chunks stored by column. A configuration or scheduled policy is not proof that any chunk has been converted. Inspect the chunks themselves.
+
+**Predict:** Immediately after seeding, the lab has only rowstore chunks. Will the result contain a row for a storage format with no chunks?
+
+```sql
+SELECT is_compressed, count(*) AS chunks
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+GROUP BY is_compressed;
+```
+
+<details><summary>Read the result</summary>
+
+False means rowstore; true means converted. GROUP BY reports only groups that exist. If you have already run the storage workshop, your counts may differ; that is evidence about your table, not a wrong answer.
+
+</details>
+
+**Your turn:** Return one row named columnar_chunks counting only converted readings chunks. Return zero, not an empty result, if none were converted.
+
+<details><summary>Hint</summary>
+
+Filter the source rows first, then count without GROUP BY.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT count(*) AS columnar_chunks
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings' AND is_compressed;
+```
+
+</details>
+
+## Hardcore: A tiny chunk makes a compression report look spectacular
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Sign off on measured storage savings**.
+
+Return one row with measured_chunks and ratio for chunks with known before-bytes and positive after-bytes. Divide combined before-bytes by combined after-bytes, rounding to two decimals. No measurements means 0 chunks and NULL ratio.
+
+## Full workshop
+
 Convert older chunks to columnar storage and measure the real size and speed difference.
 
 **Run it:** `npm run lesson 04` · ~10 min
@@ -27,26 +74,7 @@ segmentby groups rows that share a value into the same compressed batch. Choose 
 
 orderby controls the order of rows inside a batch. Time descending keeps similar values adjacent, which is what makes the encoding compact and recent-first scans cheap.
 
-> **Everyday analogy — Sort crayons into color boxes, then line them up by size**
-
-```mermaid
-flowchart LR
-  PILE["Mixed pile of crayons"] --> BLUE["Blue box"]
-  PILE --> RED["Red box"]
-  PILE --> GREEN["Green box"]
-  ASK["Find blue crayons"] --> BLUE
-  BLUE --> ORDER["Blue crayons lined up by size"]
-  ASK -. "do not open" .-> RED
-  ASK -. "do not open" .-> GREEN
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef chosen fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class BLUE,ORDER chosen
-  class ASK main
-```
-
-_If you want blue crayons, open only the blue box. Inside it, the crayons are already in a useful order._
-
-> **Back to the database** The crayon color is segmentby, each color box is a compressed batch, and crayon size order is orderby. A matching filter can skip unopened boxes.
+<details><summary>segmentby chooses batches; orderby arranges rows inside them</summary>
 
 ```mermaid
 flowchart LR
@@ -63,7 +91,9 @@ flowchart LR
   class S1,S3 skipped
 ```
 
-_Filtering by sensor can skip unrelated batches, while sorting each chosen batch by time keeps nearby readings together._
+Filtering by sensor can skip unrelated batches, while sorting each chosen batch by time keeps nearby readings together.
+
+</details>
 
 ```sql
 ALTER TABLE readings SET (

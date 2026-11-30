@@ -1,43 +1,29 @@
 # TigerData Learning Lab
 
-A runnable course for developers learning **TigerData** — PostgreSQL with the TimescaleDB and Toolkit
-extensions. Every concept from the [Build docs](https://www.tigerdata.com/docs/build) is taught three
-ways: a short explanation, SQL you actually execute, and measurements printed from your own database.
-
-Nothing is faked. The compression ratios, query timings and speedups you see are computed live.
+Learn time-series SQL on a local PostgreSQL database with TimescaleDB and Toolkit. Start with one question at a time; use the longer workshops when you want to build and measure the full system.
 
 ## Requirements
 
 Docker, and Node.js 20+. That is all — there is no `psql` or PostgreSQL install needed on your machine.
 
-## Start in 60 seconds
+## Start here
 
 ```bash
 npm install
 npm run db:up     # starts TimescaleDB in Docker on port 5433
 npm run seed      # generates ~518k rows of IoT sensor data (~10s)
-npm run lesson 01 # begin
+npm run play      # open http://localhost:4000
 ```
 
-`npm run lessons` lists every module.
+On a first visit, leave both menus as they are: **Lesson topic** starts at **00 · Setup & orientation**, and **How to practice this topic** starts at **Guided lab**. Choose **Run example**; there is nothing to type yet. Look at the returned rows, then choose **Read what this result means**. When ready, choose **Try it yourself**, edit the SQL, and choose **Check answer**. The check compares your result, not your wording, with a reference query.
 
-## How a lesson works
+Prefer a terminal? `npm run study 00` teaches the same lab. For an offline reading copy, use the [module index](docs/modules.md).
 
-Each step shows an explanation, then the SQL, then waits:
-
-```
-  [Enter] run  ·  [s] skip  ·  [q] quit
-```
-
-Press Enter and the statement runs against your database and prints the real result. Quit any time —
-the runner tells you how to resume (`npm run lesson 04 -- --from 6`). Every module ends with a
-challenge you answer by typing SQL, which is checked against the actual result.
-
-Lessons are idempotent: re-run any module as many times as you like.
+Use **Next lesson** or **Previous lesson** below the lesson to move between topics without changing practice mode. In a workshop, **Next step** stays in the same lesson. Moving ahead does not mark skipped work complete.
 
 ## The modules
 
-**Core track (00–08)** — work through these in order; each builds on the last.
+**Core track (00–08).** Start with 00–02: inspect your database, locate readings in chunks, then group samples for a chart. The tables below describe the **full workshops**, not prerequisites for the short labs.
 
 | # | Module | Time | What you learn |
 | --- | --- | --- | --- |
@@ -64,42 +50,19 @@ Lessons are idempotent: re-run any module as many times as you like.
 
 Full text for each module also lives in `modules/<name>/README.md` — see [docs/modules.md](docs/modules.md).
 
-## Browser playground
+## When you want more depth
 
-```bash
-npm run play    # http://localhost:4000
-```
-
-Lesson text on the left, a SQL editor and result grid on the right. The **Explain** button wraps your
-query in `EXPLAIN (ANALYZE, BUFFERS)` and renders the plan. Load any lesson step into the
-editor with one click, then change it and see what happens. This is the fastest way to experiment
-beyond the scripted steps. Every example and challenge also has an **Ask AI** button. It opens a
-chat whose tutor receives the selected lesson's explanation, SQL, objectives, and challenge prompt,
-so questions stay grounded in what you are learning.
-
-Use the **Learning mode** selector to switch to **Hardcore** without changing the standard course.
-Hardcore Mode adds guided, evidence-based practice to every module. Each activity shows its goal,
-why it matters, prerequisite words, one small action at a time, expected results, troubleshooting,
-progressive hints, a worked answer, and an exact reference location. Activities label claims as
-**documented**, **measured**, or **recommendation**, and link documented behavior to primary sources.
-The displayed activity and lesson times are estimates, not deadlines. Mastery progress is stored
-locally in your browser. Only mark an activity complete after recording the named evidence and
-reproducing the result without the reference solution.
+- **Full workshop:** follow the steps in order to build objects, schedule jobs and inspect plans. Loading SQL does not execute it. Use `npm run lesson 04` (substitute your module number) for the complete sequence including scripted before/after measurements.
+- **Hardcore practice:** each module moves from a small reproducible fault to a live investigation. **Diagnose** the suspect report; **Repair** it against two sets of inputs; then take the **Field test** on your seeded database. Experienced learners can go straight to the field test. **Inspect live evidence** runs a starting query without replacing your draft. **Run only** explores; **Check field test** grades a deliverable and explains what the result does and does not prove. All three stages are read-only.
+- Field tests use the dataset's newest observation as their clock, not today's date. Modules 07 and 14 capture real execution plans. Answers are compared with the same plan capture, not with timing or node names from the author's machine. The browser remembers the module, stage, passing SQL and a small sample of passing evidence.
+- For a first Hardcore case, try **02**: a device's “latest temperature” is really its highest temperature. Can your fix still pick the right reading when timestamps tie? The **Extended practice library** keeps the original measured investigations, retrieval checks, references and saved progress separate from the case.
+- **SQL term guide:** hover or focus highlighted SQL for definitions. **Query plan** executes the editor query with `EXPLAIN (ANALYZE, BUFFERS)`; use it on a query you intend to run.
 
 The default Docker image is pinned to PostgreSQL 17.11 and TimescaleDB 2.29.2 so version-sensitive
 course behavior stays reproducible. Set `TIGERLAB_IMAGE` if you intentionally want to test another
 release, and verify extension versions in module 00 before interpreting results.
 
-Every lesson SQL snippet is also a guided reading surface. Hover a keyword, function, table, column,
-literal, or operator to see what it does and why it appears in that example. Keyboard users can
-focus the same terms to open the explanations. Important commands, functions, and data types also
-show related SQL alternatives with a short explanation of when each one is useful.
-
-Execution plans are guided too. Run **Explain**, then hover plan nodes, arrows, estimates, actual
-rows and timing, loops, filters, buffers, memory, chunk exclusion, or planning/execution summaries
-to learn how the tree fits together and which signals deserve attention.
-
-### Free local AI tutor (recommended)
+### Optional local AI tutor
 
 The tutor works with [Ollama](https://ollama.com/), which runs an open-weight model on your
 computer and sends neither lesson content nor questions to a third party. Install Ollama, then run:
@@ -146,12 +109,15 @@ module 04 can show a genuine before/after.
 | `npm run db:psql` | Open `psql` inside the container |
 | `npm run seed` | Rebuild the sample dataset |
 | `npm run lessons` | List modules |
+| `npm run study <id>` | Short guided lab and checked SQL exercise |
 | `npm run lesson <id>` | Run a module (`-- --auto` for no pauses, `-- --from N` to resume) |
 | `npm run play` | Browser playground |
 | `npm run audit:references` | Check every Hardcore source URL and exact locator |
 | `npm run hardcore:inventory` | Emit a reproducible manifest of Hardcore SQL blocks (`--run` executes them) |
 | `npm run verify` | Run every step of every module and check it works (`-- --fresh` re-seeds first) |
 | `npm run docs` | Regenerate module READMEs from the lesson files |
+
+With the seeded playground running, `GUIDED_LAB_URL=http://localhost:4000 npm test` also exercises every guided lab and Hardcore incident, including failing repairs.
 
 ## Connecting your own tools
 

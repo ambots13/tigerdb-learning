@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { loadAllLessons } from './lessons.mjs';
 import { getHardcoreLesson } from './hardcore.mjs';
+import { cases, withCaseInput } from './hardcore-cases.mjs';
+import { fieldwork } from './hardcore-fieldwork.mjs';
 import { closePool, query } from './db.mjs';
 
 const shouldRun = process.argv.includes('--run');
@@ -24,6 +26,18 @@ const lessons = await loadAllLessons();
 const items = [];
 for (const lesson of lessons) {
   const hardcore = getHardcoreLesson(lesson.id);
+  const lab = cases[lesson.id];
+  const field = fieldwork[lesson.id];
+  if (field.plans) {
+    for (const [name, sql] of Object.entries(field.plans)) {
+      add(items, lesson.id, name, `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${sql}`, 'field-plan');
+    }
+  } else {
+    add(items, lesson.id, 'inspect', field.probe, 'field-evidence');
+    add(items, lesson.id, 'transfer', field.solution, 'field-answer');
+  }
+  add(items, lesson.id, 'diagnose', withCaseInput(lab, 0, lab.broken), 'case-starter');
+  lab.samples.forEach((_, i) => add(items, lesson.id, `repair-${i + 1}`, withCaseInput(lab, i, lab.solution), 'case-repair'));
   lesson.steps.forEach((step, index) => add(items, lesson.id, `step-${index + 1}`, Array.isArray(step.sql) ? step.sql.join('\n\n') : step.sql, 'lesson-step'));
   hardcore?.drills.forEach((drill, index) => add(items, lesson.id, `drill-${index + 1}`, drill.starterSql, 'drill-starter'));
   hardcore?.deepDive?.phases.flatMap((phase) => phase.activities).forEach((activity) => {

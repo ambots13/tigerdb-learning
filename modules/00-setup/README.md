@@ -2,6 +2,53 @@
 
 # Module 00 · Setup & orientation
 
+## Guided lab: Does this database understand time-series SQL?
+
+**Try it:** `npm run study 00` or select this module in the browser's Guided lab.
+
+SQL is the language you use to ask a database a question. Your first question is already written: which time-series tools are installed here? PostgreSQL calls these add-ons extensions.
+
+**Predict:** Read FROM first: pg_extension lists installed extensions, one per row. WHERE keeps the two names we want; SELECT picks the columns to display. If both tools are installed, how many rows will you see?
+
+```sql
+SELECT extname, extversion
+FROM pg_extension
+WHERE extname IN ('timescaledb', 'timescaledb_toolkit')
+ORDER BY extname;
+```
+
+<details><summary>Read the result</summary>
+
+Read across one row: extname identifies an extension; extversion is its installed version, not the PostgreSQL version. Two rows means both are installed. One row means only that named extension was found.
+
+</details>
+
+**Your turn:** A teammate needs only the Toolkit version. Return one row with one column named toolkit_version.
+
+<details><summary>Hint</summary>
+
+Use WHERE to keep one extension and AS to give its version column the requested name.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT extversion AS toolkit_version
+FROM pg_extension
+WHERE extname = 'timescaledb_toolkit';
+```
+
+</details>
+
+## Hardcore: Two tables share a name. Are both hypertables?
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Verify the deployment, not just the extension**.
+
+Report both public fleet relations (readings and sensors) as relation, chunks. Use zero for ordinary tables and sort by relation.
+
+## Full workshop
+
 Confirm your connection and see why TigerData is "just PostgreSQL".
 
 **Run it:** `npm run lesson 00` · ~4 min

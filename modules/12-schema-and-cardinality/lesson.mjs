@@ -1,4 +1,21 @@
 export default {
+  guide: {
+    needsReadings: true,
+    question: 'Would this segment key put any readings together?',
+    context: 'Columnstore batches are built within a chunk and segment key. If every row has a different key, very few values can share a batch. Test a candidate on one day, not across the whole fleet history.',
+    predict: 'Sensors report repeatedly. Should the number of distinct sensor IDs equal the number of readings?',
+    sql: `WITH day AS (
+  SELECT * FROM readings
+  WHERE time > (SELECT max(time) FROM readings) - interval '1 day'
+)
+SELECT count(*) AS rows, count(DISTINCT sensor_id) AS sensor_keys FROM day;`,
+    read: 'Compare rows with sensor_keys. Their ratio estimates how many values could share each sensor segment on this day. This is a screening measurement, not a compression ratio: layout and the queries you run still matter.',
+    task: 'Test time instead of sensor_id as a segment key on the same day. Return the average rows per distinct timestamp as rows_per_key, rounded to one decimal.',
+    hint: 'Divide a numeric count of all rows by count(DISTINCT time), then round the result.',
+    solution: `SELECT round(count(*)::numeric / count(DISTINCT time), 1) AS rows_per_key
+FROM readings
+WHERE time > (SELECT max(time) FROM readings) - interval '1 day';`,
+  },
   title: 'Schema design & cardinality',
   duration: '11 min',
   summary: 'The two modelling choices that decide your compression ratio and query speed: table shape and segmentby.',

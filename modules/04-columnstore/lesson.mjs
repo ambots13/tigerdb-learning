@@ -13,6 +13,22 @@ ORDER BY sensor_id`;
 const baseline = { ms: null, bytes: null, columnarChunks: null };
 
 export default {
+  guide: {
+    needsReadings: true,
+    question: 'Is this table actually using columnar storage?',
+    context: 'A hypertable can mix recent chunks stored as rows with older chunks stored by column. A configuration or scheduled policy is not proof that any chunk has been converted. Inspect the chunks themselves.',
+    predict: 'Immediately after seeding, the lab has only rowstore chunks. Will the result contain a row for a storage format with no chunks?',
+    sql: `SELECT is_compressed, count(*) AS chunks
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+GROUP BY is_compressed;`,
+    read: 'False means rowstore; true means converted. GROUP BY reports only groups that exist. If you have already run the storage workshop, your counts may differ; that is evidence about your table, not a wrong answer.',
+    task: 'Return one row named columnar_chunks counting only converted readings chunks. Return zero, not an empty result, if none were converted.',
+    hint: 'Filter the source rows first, then count without GROUP BY.',
+    solution: `SELECT count(*) AS columnar_chunks
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings' AND is_compressed;`,
+  },
   title: 'Hypercore: the columnstore',
   duration: '10 min',
   summary: 'Convert older chunks to columnar storage and measure the real size and speed difference.',

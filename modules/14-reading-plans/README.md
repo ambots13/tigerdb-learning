@@ -2,6 +2,52 @@
 
 # Module 14 · Reading query plans
 
+## Guided lab: Why did a query returning one row inspect ten?
+
+**Try it:** `npm run study 14` or select this module in the browser's Guided lab.
+
+EXPLAIN ANALYZE executes a query and describes the work. Start at the scan, not at the top: output rows are the rows that survived a node, not necessarily all the rows it examined.
+
+**Predict:** The input is the integers 1 through 10. How many pass the filter, and how many must the scan discard?
+
+```sql
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+SELECT n FROM generate_series(1, 10) AS s(n)
+WHERE n > 9;
+```
+
+<details><summary>Read the result</summary>
+
+On the Function Scan, actual rows=1 is the output. Rows Removed by Filter: 9 accounts for the rest. With loops=1, these figures describe one pass. For repeated nodes, actual rows is an average per loop.
+
+</details>
+
+**Your turn:** Move the cutoff to n > 6. Without EXPLAIN, write a query returning one row with kept and removed counts, as a cross-check on the scan.
+
+<details><summary>Hint</summary>
+
+Use count(*) FILTER (WHERE ...) twice on the same series, with complementary conditions.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT count(*) FILTER (WHERE n > 6) AS kept,
+       count(*) FILTER (WHERE n <= 6) AS removed
+FROM generate_series(1, 10) AS s(n);
+```
+
+</details>
+
+## Hardcore: The plan reports ten rows but produces a thousand
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Find repeated work in a live lateral join**.
+
+Among non-root nodes that actually ran, return the node with the highest total row production as node_id, node, produced. Multiply rows_per_loop by loops; break ties by smallest node_id.
+
+## Full workshop
+
 Learn to read EXPLAIN like a report: what the planner guessed, what really happened, and why they differ.
 
 **Run it:** `npm run lesson 14` · ~13 min
@@ -109,26 +155,7 @@ Five you will see constantly:
 
 The query below is deliberately shaped to produce a bitmap scan.
 
-> **Everyday analogy — Choose a route through a supermarket**
-
-```mermaid
-flowchart TD
-  LIST["Shopping list"] --> ROUTE{"Choose a route"}
-  ROUTE --> ALL["Walk every aisle"]
-  ROUTE --> SIGNS["Use shelf signs, then visit matching shelves"]
-  ROUTE --> MAP["Mark several shelf locations, then visit them together"]
-  ALL --> CART["Collect the products"]
-  SIGNS --> CART
-  MAP --> CART
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef good fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class ROUTE main
-  class CART good
-```
-
-_The same shopping list can be collected by walking every aisle or by using signs to visit only likely shelves._
-
-> **Back to the database** Products are rows, aisles are table pages, shelf signs are an index, and the chosen walking route is the scan node. EXPLAIN shows the route PostgreSQL selected.
+<details><summary>A scan node describes how PostgreSQL reaches the rows</summary>
 
 ```mermaid
 flowchart TD
@@ -147,7 +174,9 @@ flowchart TD
   class CUSTOM custom
 ```
 
-_The planner estimates the work for several access paths and chooses one; the arrows below describe where each path reads data._
+The planner estimates the work for several access paths and chooses one; the arrows below describe where each path reads data.
+
+</details>
 
 ```sql
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)

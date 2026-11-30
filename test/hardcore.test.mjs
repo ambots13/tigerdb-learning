@@ -4,6 +4,35 @@ import { hardcoreByLesson, getHardcoreLesson } from '../src/hardcore.mjs';
 import { loadAllLessons } from '../src/lessons.mjs';
 import { validateHardcoreLesson } from '../src/hardcore-validation.mjs';
 
+test('extended library SQL runs as displayed, including starters and reference answers', {
+  skip: !process.env.GUIDED_LAB_URL && 'Set GUIDED_LAB_URL to a running seeded playground',
+}, async (t) => {
+  const submit = async (sql, label) => {
+    const response = await fetch(new URL('/api/query', process.env.GUIDED_LAB_URL), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sql }),
+    });
+    const data = await response.json();
+    assert.ok(response.ok, `${label}: ${data.error}`);
+    return data;
+  };
+  const bitmap = await submit("SELECT extname FROM pg_extension WHERE extname = 'roaringbitmap'", 'Extension check');
+  for (const [id, lesson] of Object.entries(hardcoreByLesson)) {
+    const runItems = async (items) => {
+      for (const item of items) {
+        for (const field of ['sql', 'starterSql', 'solution']) {
+          if (item[field]) await submit(item[field], `${id} / ${item.title} / ${field}`);
+        }
+      }
+    };
+    await runItems(lesson.deepDive.phases.flatMap((p) => p.activities));
+    if (lesson.drillSetup && !bitmap.rows.length) {
+      await t.test('optional bitmap drills', { skip: 'Run the module 10 bitmap setup SQL to include these two drills' }, () => {});
+    } else {
+      await runItems(lesson.drills);
+    }
+  }
+});
+
 test('every lesson has a complete Hardcore Mode supplement', async () => {
   const lessons = await loadAllLessons();
 

@@ -8,6 +8,23 @@ GROUP BY sensor_id`;
 const timings = { before: null };
 
 export default {
+  guide: {
+    needsReadings: true,
+    question: 'Does asking for fewer rows mean reading fewer chunks?',
+    context: 'LIMIT controls the size of the answer. A time predicate can also rule out chunks before their contents are read. Inspect the plan for fetching one sensor’s readings rather than guessing from elapsed time.',
+    predict: 'Without a time range, can the planner eliminate last month simply because we ask for three rows?',
+    sql: `EXPLAIN (COSTS OFF)
+SELECT time, temperature FROM readings
+WHERE sensor_id = 1
+ORDER BY time DESC LIMIT 3;`,
+    read: 'Look below Limit for chunk scans. A chunk listed in an estimated plan is a candidate, not proof it was read. Ordered scans may stop early. A time predicate says something stronger: older chunks cannot contain a match.',
+    task: 'Replay the dashboard as it looked one day before the newest reading. Return the three latest readings for sensor 1 at or before that cutoff, as time and temperature, newest first.',
+    hint: 'Remove EXPLAIN to return rows. Use max(time) from readings minus one day as the upper bound, not today’s clock.',
+    solution: `SELECT time, temperature FROM readings
+WHERE sensor_id = 1
+  AND time <= (SELECT max(time) FROM readings) - INTERVAL '1 day'
+ORDER BY time DESC LIMIT 3;`,
+  },
   title: 'Performance optimization',
   duration: '10 min',
   summary: 'Index for your real access pattern, size chunks sensibly, and read plans with confidence.',

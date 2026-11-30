@@ -7,7 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { query, withClient, assertConnection, config } from '../db.mjs';
 import { loadAllLessons } from '../lessons.mjs';
+import { compareRows } from '../runner.mjs';
 import { getHardcoreLesson } from '../hardcore.mjs';
+import { cases, withCaseInput } from '../hardcore-cases.mjs';
+import { fieldwork, capturePlanNodes, withPlanNodes } from '../hardcore-fieldwork.mjs';
 import { c } from '../render.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -33,13 +36,14 @@ app.use(express.json());
 app.use('/vendor/mermaid', express.static(path.join(here, '../../node_modules/mermaid/dist')));
 app.use(express.static(path.join(here, 'public')));
 
-app.get('/api/lessons', async (_req, res) => {
+app.get('/api/lessons', async (req, res) => {
   const lessons = await loadAllLessons();
   res.json(
     lessons.map((lesson) => ({
       id: lesson.id,
       title: lesson.title,
       summary: lesson.summary,
+      guide: lesson.guide,
       duration: lesson.duration ?? '',
       objectives: lesson.objectives ?? [],
       steps: lesson.steps.map((step) => ({
@@ -49,14 +53,22 @@ app.get('/api/lessons', async (_req, res) => {
         takeaway: step.takeaway ?? '',
         analogy: step.analogy ?? null,
         diagram: step.diagram ?? null,
-        sql: step.sql ? (Array.isArray(step.sql) ? step.sql.join('\n\n') : step.sql) : '',
+        cliAction: Boolean(step.run),
+        sql: step.sql ?? '',
       })),
       challenge: lesson.challenge
         ? { prompt: lesson.challenge.prompt, hint: lesson.challenge.hint ?? '' }
         : null,
-      hardcore: getHardcoreLesson(lesson.id),
+      hardcore: req.query.view === 'course' ? undefined : getHardcoreLesson(lesson.id),
+      incident: cases[lesson.id],
+      fieldwork: fieldwork[lesson.id],
     })),
   );
+});
+
+app.get('/api/lessons/:id/library', (req, res) => {
+  if (!Object.hasOwn(cases, req.params.id)) return res.status(404).json({ error: 'Module not found.' });
+  res.json(getHardcoreLesson(req.params.id));
 });
 
 app.get('/api/ai/status', (_req, res) => {
@@ -98,14 +110,23 @@ app.post('/api/ai/chat', async (req, res) => {
       takeaway: step.takeaway ?? '',
       note: step.note ?? '',
     };
+  } else if (kind === 'guide') {
+    const { solution, ...guide } = lesson.guide;
+    subject = guide;
   } else if (kind === 'challenge' && lesson.challenge) {
     subject = {
       type: 'Challenge',
       prompt: lesson.challenge.prompt,
       hint: lesson.challenge.hint ?? '',
     };
-  } else if (kind === 'hardcore' && lesson.hardcore?.deepDive) {
-    const activity = lesson.hardcore.deepDive.phases
+  } else if (kind === 'fieldwork') {
+    const { title, task, brief, probe, hint, plans } = fieldwork[lesson.id];
+    subject = { title, task, brief, probe, hint, plans };
+  } else if (kind === 'incident') {
+    const { title, brief, columns, samples, task, hint } = cases[lesson.id];
+    subject = { title, brief, columns, samples, task, hint };
+  } else if (kind === 'hardcore') {
+    const activity = getHardcoreLesson(lesson.id).deepDive.phases
       .flatMap((phase) => phase.activities)
       .find((candidate) => candidate.id === activityId);
     if (!activity) return res.status(400).json({ error: 'The requested Hardcore activity is not available.' });
@@ -173,11 +194,67 @@ app.post('/api/query', async (req, res) => {
   if (!sql) return res.status(400).json({ error: 'No SQL provided.' });
   try {
     const started = Date.now();
+    let guide;
+    let verdict;
+    let incident;
+    let field;
+    if (req.body.fieldId !== undefined) {
+      if (!Object.hasOwn(fieldwork, req.body.fieldId) || req.body.caseId !== undefined || req.body.guideId !== undefined) {
+        return res.status(400).json({ error: 'Unknown or conflicting field test.' });
+      }
+      field = fieldwork[req.body.fieldId];
+    }
+    if (req.body.caseId !== undefined) {
+      if (!Object.hasOwn(cases, req.body.caseId) || req.body.guideId !== undefined) {
+        return res.status(400).json({ error: 'Unknown or conflicting exercise.' });
+      }
+      incident = cases[req.body.caseId];
+    }
+    if (req.body.guideId !== undefined) {
+      guide = (await loadAllLessons()).find((lesson) => lesson.id === req.body.guideId)?.guide;
+      if (!guide) return res.status(400).json({ error: 'Unknown guided exercise.' });
+    }
     // A runaway query would otherwise hold a pooled connection forever and
     // eventually stall the whole playground.
     const result = await withClient(async (client) => {
       try {
         await client.query(`SET statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
+        if (guide || incident || field) {
+          await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+          try {
+            if (guide?.needsReadings || field) {
+              const { rows } = await client.query("SELECT to_regclass('public.readings') AS readings");
+              if (!rows[0].readings) throw new Error('Sample data not found. Run npm run seed before this lab.');
+            }
+            let firstResult;
+            const values = field?.plans ? [await capturePlanNodes(client, field.plans)] : [];
+            const fixtures = incident && req.body.checkRepair === true ? incident.samples.length : 1;
+            for (let i = 0; i < fixtures; i++) {
+              const sample = req.body.checkRepair !== true && req.body.changedSample === true ? 1 : i;
+              const statement = (text) => incident ? withCaseInput(incident, sample, text)
+                : field?.plans ? withPlanNodes(text) : text;
+              const actual = await client.query({ text: statement(sql), values, queryMode: 'extended' });
+              firstResult ??= actual;
+              if ((incident && req.body.checkRepair !== true) || (field && req.body.previewField === true)) return actual;
+              const expected = await client.query(statement((field ?? incident ?? guide).solution), values);
+              const names = expected.fields.map((field) => field.name);
+              verdict = actual.fields.length === names.length && names.every((name, j) => actual.fields[j].name === name)
+                ? compareRows(actual.rows, expected.rows)
+                : { ok: false, reason: `expected columns: ${names.join(', ')}` };
+              if (!verdict.ok) {
+                if (field || incident) {
+                  const index = verdict.rowIndex ?? 0;
+                  verdict.comparison = { row: index + 1, yours: actual.rows[index] ?? null, reference: expected.rows[index] ?? null };
+                }
+                if (incident) verdict.reason = `${i === 0 ? 'Original' : 'Changed'} sample: ${verdict.reason}`;
+                return actual;
+              }
+            }
+            return firstResult;
+          } finally {
+            await client.query('ROLLBACK');
+          }
+        }
         return await client.query(sql);
       } finally {
         await client.query('RESET statement_timeout').catch(() => {});
@@ -188,6 +265,7 @@ app.post('/api/query', async (req, res) => {
     const fields = (last?.fields ?? []).map((f) => f.name);
     res.json({
       ms: Date.now() - started,
+      verdict,
       command: last?.command ?? '',
       fields,
       rows: rows.slice(0, MAX_ROWS).map((row) => {

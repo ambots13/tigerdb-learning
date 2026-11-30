@@ -1,4 +1,25 @@
 export default {
+  guide: {
+    question: 'Did the machine spend more time on or off?',
+    context: 'A state-change log records transitions, not regular samples. A state lasts until the next timestamp. Toolkit’s state_agg builds that timeline; duration_in measures time in one state.',
+    predict: 'From 10:00 to 10:10 the log says on, off, on. Does seeing “on” twice prove it lasted longer?',
+    sql: `WITH log(t, state) AS (VALUES
+  (timestamptz '2025-01-01 10:00+00', 'on'),
+  (timestamptz '2025-01-01 10:02+00', 'off'),
+  (timestamptz '2025-01-01 10:10+00', 'on')
+)
+SELECT duration_in(state_agg(t, state), 'on') AS on_time FROM log;`,
+    read: 'Only two minutes of on-time are known. The final “on” starts at the end of observation; the log gives it no measurable duration yet. Counting rows would give the opposite impression.',
+    task: 'Using the same log, report the number of seconds spent off as off_seconds.',
+    hint: "Ask duration_in for 'off', then use extract(epoch FROM ...) to turn the interval into seconds.",
+    solution: `WITH log(t, state) AS (VALUES
+  (timestamptz '2025-01-01 10:00+00', 'on'),
+  (timestamptz '2025-01-01 10:02+00', 'off'),
+  (timestamptz '2025-01-01 10:10+00', 'on')
+)
+SELECT extract(epoch FROM duration_in(state_agg(t, state), 'off')) AS off_seconds
+FROM log;`,
+  },
   title: 'The analytics toolkit',
   duration: '11 min',
   summary: 'States, uptime, downsampling and OHLC: the hyperfunctions that answer questions plain SQL struggles with.',

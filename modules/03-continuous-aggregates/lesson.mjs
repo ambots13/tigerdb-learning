@@ -12,6 +12,19 @@ FROM readings_hourly
 WHERE bucket >= now() - INTERVAL '30 days'`;
 
 export default {
+  guide: {
+    question: 'Can an hourly summary answer a daily question?',
+    context: 'A continuous aggregate stores summaries by time bucket instead of rescanning every reading. What you store limits what you can calculate later. These two hourly summaries record total temperature and number of samples.',
+    predict: 'The first hour has one reading of 30; the next has three readings of 10. Should the daily mean be halfway between 30 and 10?',
+    sql: `WITH hourly(total, samples) AS (VALUES (30, 1), (30, 3))
+SELECT total / samples AS hourly_mean, samples
+FROM hourly ORDER BY samples;`,
+    read: 'Averaging the two displayed means gives 20. That counts hours equally, not samples. Keeping sums and counts lets a later rollup recover 60 / 4 = 15 without the original readings.',
+    task: 'Combine the two hourly summaries into one sample-weighted mean named daily_mean. Use numeric division so a fractional result would survive.',
+    hint: 'Add the totals and counts separately before dividing. Cast the numerator to numeric.',
+    solution: `WITH hourly(total,samples) AS (VALUES (30,1),(30,3))
+SELECT sum(total)::numeric / sum(samples) AS daily_mean FROM hourly;`,
+  },
   title: 'Continuous aggregates',
   duration: '10 min',
   summary: 'Pre-compute rollups that refresh incrementally, and measure the speedup yourself.',

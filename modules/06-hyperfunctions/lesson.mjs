@@ -1,4 +1,28 @@
 export default {
+  guide: {
+    question: 'How much energy was used if the meter restarted?',
+    context: 'A cumulative meter reports a running total, not consumption per sample. These successive readings are 10, 15, 2 and 6 kWh. A drop represents a reset to zero, not energy flowing backward.',
+    predict: 'Subtract the first value from the last. Is that a plausible total consumption?',
+    sql: `WITH meter(t, kwh) AS (VALUES
+  (timestamptz '2025-01-01 00:00+00', 10.0),
+  (timestamptz '2025-01-01 01:00+00', 15.0),
+  (timestamptz '2025-01-01 02:00+00', 2.0),
+  (timestamptz '2025-01-01 03:00+00', 6.0)
+)
+SELECT delta(counter_agg(t, kwh::float8)) AS used FROM meter;`,
+    read: 'The answer is 11: five before the reset, two since zero, then four more. counter_agg summarizes an ordered counter and delta reads its increase. This interpretation would be wrong for temperature, where a fall is not a reset.',
+    task: 'Keep the readings. Report both the number of resets as resets and the energy used as used.',
+    hint: 'Use the num_resets accessor on the same counter_agg summary.',
+    solution: `WITH meter(t, kwh) AS (VALUES
+  (timestamptz '2025-01-01 00:00+00', 10.0),
+  (timestamptz '2025-01-01 01:00+00', 15.0),
+  (timestamptz '2025-01-01 02:00+00', 2.0),
+  (timestamptz '2025-01-01 03:00+00', 6.0)
+)
+SELECT num_resets(counter_agg(t, kwh::float8)) AS resets,
+       delta(counter_agg(t, kwh::float8)) AS used
+FROM meter;`,
+  },
   title: 'Hyperfunctions for analytics',
   duration: '11 min',
   summary: 'Fill gaps, measure counters and rates, and compute percentiles without dragging raw rows around.',

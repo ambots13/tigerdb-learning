@@ -11,6 +11,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--auto') options.auto = true;
+    else if (arg === '--guided') options.guided = true;
     else if (arg === '--from') options.from = Number(argv[++i]);
     else if (arg.startsWith('--from=')) options.from = Number(arg.split('=')[1]);
     else positional.push(arg);
@@ -42,11 +43,11 @@ async function showList() {
     console.log(`      ${c.gray(lesson.summary)}`);
   }
   console.log(rule());
-  console.log(`  ${c.gray('Run one with:')} npm run lesson 01`);
-  console.log(`  ${c.gray('Free-form playground:')} npm run play\n`);
+  console.log(`  ${c.gray('First guided lab:')} npm run study 00`);
+  console.log(`  ${c.gray('Browser course:')} npm run play\n`);
 }
 
-async function seedWarning() {
+async function seedWarning(checkFreshness = true) {
   const { rows } = await query(
     "SELECT to_regclass('public.readings') IS NOT NULL AS seeded",
   );
@@ -56,6 +57,7 @@ async function seedWarning() {
     );
     return false;
   }
+  if (!checkFreshness) return true;
   const coverage = await query('SELECT max(time) AS latest FROM readings');
   const latest = coverage.rows[0]?.latest;
   if (!latest || Date.now() - new Date(latest).getTime() > 24 * 60 * 60 * 1000) {
@@ -85,13 +87,23 @@ async function main() {
     return;
   }
 
-  if (lesson.requiresSeed !== false && !(await seedWarning())) {
+  const needsSeed = options.guided ? lesson.guide.needsReadings : lesson.requiresSeed !== false;
+  if (needsSeed && !(await seedWarning(!options.guided))) {
     process.exitCode = 1;
     return;
   }
 
   console.log(c.gray(`\n  Connected · TimescaleDB ${version}`));
-  await runLesson(lesson, options);
+  if (options.guided) {
+    const g = lesson.guide;
+    await runLesson({
+      id: lesson.id, title: g.question, summary: g.context,
+      steps: [{ title: 'Predict, then run', explain: g.predict, sql: g.sql, takeaway: g.read }],
+      challenge: { prompt: g.task, hint: g.hint, solution: g.solution },
+    }, options);
+  } else {
+    await runLesson(lesson, options);
+  }
 }
 
 main()

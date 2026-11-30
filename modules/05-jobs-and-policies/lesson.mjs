@@ -1,4 +1,18 @@
 export default {
+  guide: {
+    question: 'What can a retention job safely discard?',
+    context: 'Retention removes whole chunks, not individual old rows. Suppose a policy keeps data from day 20 onward. Each pair below gives a chunk’s inclusive start and exclusive end as day numbers.',
+    predict: 'The middle chunk contains day 19 and day 20. Does having one expired reading make the whole chunk disposable?',
+    sql: `WITH chunks(first_day, end_day) AS (VALUES (10, 17), (17, 24), (24, 31))
+SELECT first_day, end_day, end_day <= 20 AS entirely_old
+FROM chunks ORDER BY first_day;`,
+    read: 'Only [10,17) is entirely old. Dropping [17,24) would also delete retained days 20 through 23. This is why a retention window is not a precise per-row expiry time.',
+    task: 'Move the cutoff to day 24. Return first_day and end_day for each chunk you could drop, oldest first. Do not delete anything.',
+    hint: 'The chunk ending on day 24 contains no readings from day 24.',
+    solution: `WITH chunks(first_day, end_day) AS (VALUES (10, 17), (17, 24), (24, 31))
+SELECT first_day, end_day FROM chunks
+WHERE end_day <= 24 ORDER BY first_day;`,
+  },
   title: 'Jobs, policies & retention',
   duration: '9 min',
   summary: 'Every policy is a background job. Inspect them, run them on demand, and write your own.',

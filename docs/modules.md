@@ -2,22 +2,22 @@
 
 # Module index
 
-| # | Module | Time | What you learn |
-| --- | --- | --- | --- |
-| 00 | [Setup & orientation](../modules/00-setup/README.md) | 4 min | Confirm your connection and see why TigerData is "just PostgreSQL". |
-| 01 | [Hypertables & chunks](../modules/01-hypertables/README.md) | 8 min | Create a hypertable, watch chunks appear, and see the planner skip the ones it does not need. |
-| 02 | [Write & query time-series data](../modules/02-write-and-query/README.md) | 9 min | Bulk-load rows, bucket them into intervals, and join a hypertable with ordinary metadata. |
-| 03 | [Continuous aggregates](../modules/03-continuous-aggregates/README.md) | 10 min | Pre-compute rollups that refresh incrementally, and measure the speedup yourself. |
-| 04 | [Hypercore: the columnstore](../modules/04-columnstore/README.md) | 10 min | Convert older chunks to columnar storage and measure the real size and speed difference. |
-| 05 | [Jobs, policies & retention](../modules/05-jobs-and-policies/README.md) | 9 min | Every policy is a background job. Inspect them, run them on demand, and write your own. |
-| 06 | [Hyperfunctions for analytics](../modules/06-hyperfunctions/README.md) | 11 min | Fill gaps, measure counters and rates, and compute percentiles without dragging raw rows around. |
-| 07 | [Performance optimization](../modules/07-performance/README.md) | 10 min | Index for your real access pattern, size chunks sensibly, and read plans with confidence. |
-| 08 | [Capstone: a complete pipeline](../modules/08-capstone/README.md) | 12 min | Assemble everything into one production-shaped pipeline: ingest, rollup, compress, retain, query. |
-| 09 | [The index toolbox](../modules/09-indexes/README.md) | 12 min | Every index type you can put on a hypertable, what each one costs, and when it wins. |
-| 10 | [Roaring bitmaps](../modules/10-roaring-bitmaps/README.md) | 12 min | Store integer id sets as compressed bitmaps, then answer exact distinct, overlap, and churn questions from rollups. |
-| 11 | [Continuous aggregates in production](../modules/11-backfill-and-invalidation/README.md) | 11 min | The backfill trap: why a rollup can silently disagree with your raw data, and how to fix it. |
-| 12 | [Schema design & cardinality](../modules/12-schema-and-cardinality/README.md) | 11 min | The two modelling choices that decide your compression ratio and query speed: table shape and segmentby. |
-| 13 | [The analytics toolkit](../modules/13-analytics-toolkit/README.md) | 11 min | States, uptime, downsampling and OHLC: the hyperfunctions that answer questions plain SQL struggles with. |
-| 14 | [Reading query plans](../modules/14-reading-plans/README.md) | 13 min | Learn to read EXPLAIN like a report: what the planner guessed, what really happened, and why they differ. |
+| # | Module | Guided question |
+| --- | --- | --- |
+| 00 | [Setup & orientation](../modules/00-setup/README.md) | Does this database understand time-series SQL? |
+| 01 | [Hypertables & chunks](../modules/01-hypertables/README.md) | Where did yesterday’s readings go? |
+| 02 | [Write & query time-series data](../modules/02-write-and-query/README.md) | How do several samples become one point on a chart? |
+| 03 | [Continuous aggregates](../modules/03-continuous-aggregates/README.md) | Can an hourly summary answer a daily question? |
+| 04 | [Hypercore: the columnstore](../modules/04-columnstore/README.md) | Is this table actually using columnar storage? |
+| 05 | [Jobs, policies & retention](../modules/05-jobs-and-policies/README.md) | What can a retention job safely discard? |
+| 06 | [Hyperfunctions for analytics](../modules/06-hyperfunctions/README.md) | How much energy was used if the meter restarted? |
+| 07 | [Performance optimization](../modules/07-performance/README.md) | Does asking for fewer rows mean reading fewer chunks? |
+| 08 | [Capstone: a complete pipeline](../modules/08-capstone/README.md) | Which site should the dashboard flag? |
+| 09 | [The index toolbox](../modules/09-indexes/README.md) | Would a smaller index still cover the alert query? |
+| 10 | [Roaring bitmaps](../modules/10-roaring-bitmaps/README.md) | How many visitors came back in both hours? |
+| 11 | [Continuous aggregates in production](../modules/11-backfill-and-invalidation/README.md) | Which stored hour becomes stale after a late arrival? |
+| 12 | [Schema design & cardinality](../modules/12-schema-and-cardinality/README.md) | Would this segment key put any readings together? |
+| 13 | [The analytics toolkit](../modules/13-analytics-toolkit/README.md) | Did the machine spend more time on or off? |
+| 14 | [Reading query plans](../modules/14-reading-plans/README.md) | Why did a query returning one row inspect ten? |
 
-Run any module with `npm run lesson <id>`, for example `npm run lesson 04`.
+Start with `npm run play` or `npm run study 00`. For the full workshops use `npm run lesson <id>`.

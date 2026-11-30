@@ -2,6 +2,52 @@
 
 # Module 05 · Jobs, policies & retention
 
+## Guided lab: What can a retention job safely discard?
+
+**Try it:** `npm run study 05` or select this module in the browser's Guided lab.
+
+Retention removes whole chunks, not individual old rows. Suppose a policy keeps data from day 20 onward. Each pair below gives a chunk’s inclusive start and exclusive end as day numbers.
+
+**Predict:** The middle chunk contains day 19 and day 20. Does having one expired reading make the whole chunk disposable?
+
+```sql
+WITH chunks(first_day, end_day) AS (VALUES (10, 17), (17, 24), (24, 31))
+SELECT first_day, end_day, end_day <= 20 AS entirely_old
+FROM chunks ORDER BY first_day;
+```
+
+<details><summary>Read the result</summary>
+
+Only [10,17) is entirely old. Dropping [17,24) would also delete retained days 20 through 23. This is why a retention window is not a precise per-row expiry time.
+
+</details>
+
+**Your turn:** Move the cutoff to day 24. Return first_day and end_day for each chunk you could drop, oldest first. Do not delete anything.
+
+<details><summary>Hint</summary>
+
+The chunk ending on day 24 contains no readings from day 24.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH chunks(first_day, end_day) AS (VALUES (10, 17), (17, 24), (24, 31))
+SELECT first_day, end_day FROM chunks
+WHERE end_day <= 24 ORDER BY first_day;
+```
+
+</details>
+
+## Hardcore: A retention preview would drop repairable history
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Preview expiration without deleting history**.
+
+For public.readings, return eligible (chunks ending at or before the age cutoff) and blocked (eligible chunks ending after verified_through). Do not drop chunks.
+
+## Full workshop
+
 Every policy is a background job. Inspect them, run them on demand, and write your own.
 
 **Run it:** `npm run lesson 05` · ~9 min
@@ -17,25 +63,7 @@ Every policy is a background job. Inspect them, run them on demand, and write yo
 
 Refresh policies, columnstore policies and retention policies are all rows in the same job scheduler. If you completed modules 03 and 04 you already created two of these.
 
-> **Everyday analogy — An alarm clock for chores**
-
-```mermaid
-flowchart TD
-  CLOCK["Alarm clock"] -->|8:00| CLEAN["Update the score sheet"]
-  CLOCK -->|9:00| PACK["Pack old toys tightly"]
-  CLOCK -->|10:00| DISCARD["Remove expired papers"]
-  CLEAN --> DONE1["Chore finished"]
-  PACK --> DONE2["Chore finished"]
-  DISCARD --> DONE3["Chore finished"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef done fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class CLOCK main
-  class DONE1,DONE2,DONE3 done
-```
-
-_The alarm rings at the right time and tells a helper which chore to do._
-
-> **Back to the database** The alarm clock is the job scheduler. Each chore card is a scheduled job. Cleaning, packing, or throwing away old items corresponds to refresh, columnstore, or retention work.
+<details><summary>One scheduler runs every automation policy</summary>
 
 ```mermaid
 flowchart TD
@@ -53,7 +81,9 @@ flowchart TD
   class CAGG,CHUNKS,DROP,PROC effect
 ```
 
-_A policy is simply a scheduled job: the scheduler wakes it up, and the job performs one maintenance action._
+A policy is simply a scheduled job: the scheduler wakes it up, and the job performs one maintenance action.
+
+</details>
 
 ```sql
 SELECT job_id, application_name, proc_name, schedule_interval, hypertable_name

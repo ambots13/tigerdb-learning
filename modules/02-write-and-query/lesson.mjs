@@ -1,4 +1,26 @@
 export default {
+  guide: {
+    question: 'How do several samples become one point on a chart?',
+    context: 'A bucket labels all timestamps in the same interval with its start. GROUP BY combines rows with that label. VALUES supplies three example readings directly, at 10:01, 10:04 and 10:05 UTC.',
+    predict: 'With five-minute buckets, which temperatures will be averaged together?',
+    sql: `WITH samples(t, temp) AS (VALUES
+  (timestamptz '2025-01-01 10:01+00', 18),
+  (timestamptz '2025-01-01 10:04+00', 22),
+  (timestamptz '2025-01-01 10:05+00', 26)
+)
+SELECT time_bucket('5 minutes', t) AS bucket, avg(temp) AS mean
+FROM samples GROUP BY bucket ORDER BY bucket;`,
+    read: '10:00 has mean 20: it combines 18 and 22. The reading at 10:05 starts a new bucket, so its mean is 26. The bucket label is not necessarily a time when a sensor reported.',
+    task: 'The dashboard now needs the peak in each ten-minute interval. Keep the same samples. Return bucket and peak in time order.',
+    hint: 'Change both the bucket width and the aggregate. A peak is the greatest observed value.',
+    solution: `WITH samples(t, temp) AS (VALUES
+  (timestamptz '2025-01-01 10:01+00', 18),
+  (timestamptz '2025-01-01 10:04+00', 22),
+  (timestamptz '2025-01-01 10:05+00', 26)
+)
+SELECT time_bucket('10 minutes', t) AS bucket, max(temp) AS peak
+FROM samples GROUP BY bucket ORDER BY bucket;`,
+  },
   title: 'Write & query time-series data',
   duration: '9 min',
   summary: 'Bulk-load rows, bucket them into intervals, and join a hypertable with ordinary metadata.',
@@ -86,8 +108,8 @@ WHERE sensor_id = 99
         'ON CONFLICT needs a unique constraint, and on a hypertable a unique index must contain the ' +
         'partitioning column. That is not an arbitrary rule: uniqueness is enforced per chunk, so without ' +
         'the partitioning column the database cannot know which chunk to check.\n\n' +
-        'The first statement below deliberately fails so you can recognise the error.',
-      expectError: true,
+        'The index on sensor_id alone deliberately fails. Continue with the index on (sensor_id, time).',
+      expectError: { statement: 3, code: 'TS103' },
       sql: [
         `DROP TABLE IF EXISTS upsert_demo CASCADE;`,
         `CREATE TABLE upsert_demo (

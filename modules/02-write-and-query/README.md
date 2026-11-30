@@ -2,6 +2,60 @@
 
 # Module 02 · Write & query time-series data
 
+## Guided lab: How do several samples become one point on a chart?
+
+**Try it:** `npm run study 02` or select this module in the browser's Guided lab.
+
+A bucket labels all timestamps in the same interval with its start. GROUP BY combines rows with that label. VALUES supplies three example readings directly, at 10:01, 10:04 and 10:05 UTC.
+
+**Predict:** With five-minute buckets, which temperatures will be averaged together?
+
+```sql
+WITH samples(t, temp) AS (VALUES
+  (timestamptz '2025-01-01 10:01+00', 18),
+  (timestamptz '2025-01-01 10:04+00', 22),
+  (timestamptz '2025-01-01 10:05+00', 26)
+)
+SELECT time_bucket('5 minutes', t) AS bucket, avg(temp) AS mean
+FROM samples GROUP BY bucket ORDER BY bucket;
+```
+
+<details><summary>Read the result</summary>
+
+10:00 has mean 20: it combines 18 and 22. The reading at 10:05 starts a new bucket, so its mean is 26. The bucket label is not necessarily a time when a sensor reported.
+
+</details>
+
+**Your turn:** The dashboard now needs the peak in each ten-minute interval. Keep the same samples. Return bucket and peak in time order.
+
+<details><summary>Hint</summary>
+
+Change both the bucket width and the aggregate. A peak is the greatest observed value.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH samples(t, temp) AS (VALUES
+  (timestamptz '2025-01-01 10:01+00', 18),
+  (timestamptz '2025-01-01 10:04+00', 22),
+  (timestamptz '2025-01-01 10:05+00', 26)
+)
+SELECT time_bucket('10 minutes', t) AS bucket, max(temp) AS peak
+FROM samples GROUP BY bucket ORDER BY bucket;
+```
+
+</details>
+
+## Hardcore: The newest reading shows an old temperature
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Put the actual latest measurement on each site dashboard**.
+
+Return site, sensor_id, time, temperature for one newest reading per site. For tied times pick the smallest sensor_id, then the highest non-null temperature. Sort by site.
+
+## Full workshop
+
 Bulk-load rows, bucket them into intervals, and join a hypertable with ordinary metadata.
 
 **Run it:** `npm run lesson 02` · ~9 min
@@ -88,7 +142,7 @@ WHERE sensor_id = 99
 
 ON CONFLICT needs a unique constraint, and on a hypertable a unique index must contain the partitioning column. That is not an arbitrary rule: uniqueness is enforced per chunk, so without the partitioning column the database cannot know which chunk to check.
 
-The first statement below deliberately fails so you can recognise the error.
+The index on sensor_id alone deliberately fails. Continue with the index on (sensor_id, time).
 
 ```sql
 DROP TABLE IF EXISTS upsert_demo CASCADE;

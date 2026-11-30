@@ -22,6 +22,12 @@ let chatMessages = [];
 let learningMode = loadLearningMode();
 let hardcoreProgress = loadHardcoreProgress();
 let diagramSequence = 0;
+const drafts = new Map();
+let draftKey;
+let requestId = 0;
+let checkGuideId;
+let activeCase;
+let readExampleResult;
 
 window.mermaid?.initialize({
   startOnLoad: false,
@@ -43,7 +49,8 @@ window.mermaid?.initialize({
 
 function loadLearningMode() {
   try {
-    return localStorage.getItem('tigerdb-learning-mode') === 'hardcore' ? 'hardcore' : 'standard';
+    const saved = localStorage.getItem('tigerdb-learning-mode');
+    return ['workshop', 'hardcore'].includes(saved) ? saved : 'standard';
   } catch {
     return 'standard';
   }
@@ -137,16 +144,22 @@ function hideSqlInsight() {
   sqlInsight.hidden = true;
 }
 
-async function runSql(sql) {
+async function runSql(sql, guideId, caseContext, afterResult) {
+  const id = ++requestId;
   resultEl.innerHTML = '';
   resultEl.append(el('p', 'meta', 'Running...'));
   try {
     const response = await fetch('/api/query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql }),
+      body: JSON.stringify({
+        sql, guideId, caseId: caseContext?.field ? undefined : caseContext?.lesson.id,
+        fieldId: caseContext?.field ? caseContext.lesson.id : undefined,
+        checkRepair: caseContext?.repair, previewField: caseContext?.preview, changedSample: caseContext?.changedSample,
+      }),
     });
     const data = await response.json();
+    if (id !== requestId) return;
     resultEl.innerHTML = '';
 
     if (!response.ok) {
@@ -155,7 +168,7 @@ async function runSql(sql) {
     }
 
     const meta = el('p', 'meta');
-    meta.append(el('span', 'ok', '✓ '));
+    meta.append('Query ran · ');
     meta.append(
       document.createTextNode(
         `${data.rowCount} row(s) · ${data.ms} ms${data.command ? ` · ${data.command}` : ''}${
@@ -164,6 +177,53 @@ async function runSql(sql) {
       ),
     );
     resultEl.append(meta);
+    if (afterResult) {
+      const read = el('button', 'ghost', 'Read what this result means');
+      read.onclick = afterResult;
+      resultEl.append(read);
+    }
+    if (data.verdict) {
+      const { ok, reason } = data.verdict;
+      const feedback = el('p', `checkpoint-feedback ${ok ? 'correct' : 'incorrect'}`,
+        ok ? (caseContext?.field ? 'Field test passed on your database.' : caseContext ? 'Repair passed on both samples.' : 'Your result matches the reference.')
+          : `Not yet: ${reason}. Edit your SQL and check again.`);
+      feedback.setAttribute('role', 'status');
+      resultEl.prepend(feedback);
+      if (ok && (guideId || caseContext?.field)) {
+        const next = lessons[lessons.findIndex((l) => l.id === (guideId ?? caseContext.lesson.id)) + 1];
+        if (next) {
+          const button = el('button', null, `Continue to ${next.id} · ${next.title}`);
+          button.onclick = () => openLesson(next);
+          feedback.after(button);
+        } else {
+          feedback.append(' This is the last lesson.');
+        }
+      }
+      if (!ok && data.verdict.comparison) {
+        const { row, yours, reference } = data.verdict.comparison;
+        const comparison = el('details', 'case-data');
+        comparison.open = true;
+        comparison.append(el('summary', null, `Compare output · row ${row}`));
+        const columns = [...new Set([...Object.keys(reference ?? {}), ...Object.keys(yours ?? {})])];
+        comparison.append(resultTable(['Column', 'Yours', 'Expected'], columns.map((col) => ({
+          Column: col, Yours: yours && col in yours ? yours[col] : '(absent)',
+          Expected: reference && col in reference ? reference[col] : '(absent)',
+        }))));
+        resultEl.insertBefore(comparison, meta);
+      }
+      if (ok && caseContext) {
+        const progress = lessonProgress(caseContext.lesson);
+        if (caseContext.field) {
+          progress.fieldResult = { sql, fields: data.fields, rows: data.rows.slice(0, 3), rowCount: data.rowCount };
+        } else {
+          progress.repairSql = sql;
+        }
+        saveHardcoreProgress();
+        $('#case-status').textContent = caseContext.field ? caseContext.lesson.fieldwork.meaning : 'Repair verified on both samples.';
+        if (!caseContext.field) $('#case-next').hidden = false;
+        updateCaseNavigation(caseContext.lesson);
+      }
+    }
 
     if (!data.rows.length) {
       resultEl.append(el('p', 'placeholder', 'Statement completed with no rows returned.'));
@@ -179,29 +239,33 @@ async function runSql(sql) {
       return;
     }
 
-    const table = el('table');
-    const thead = el('thead');
-    const headRow = el('tr');
-    for (const column of columns) headRow.append(el('th', null, column));
-    thead.append(headRow);
-    table.append(thead);
-
-    const tbody = el('tbody');
-    for (const row of data.rows) {
-      const tr = el('tr');
-      for (const column of columns) {
-        const value = row[column];
-        const td = el('td', value === null ? 'null' : null, value === null ? 'NULL' : String(value));
-        tr.append(td);
-      }
-      tbody.append(tr);
-    }
-    table.append(tbody);
-    resultEl.append(table);
+    resultEl.append(resultTable(columns, data.rows));
   } catch (error) {
+    if (id !== requestId) return;
     resultEl.innerHTML = '';
     resultEl.append(el('div', 'error', error.message));
   }
+}
+
+function resultTable(columns, rows) {
+  const table = el('table');
+  const thead = el('thead');
+  const headRow = el('tr');
+  for (const column of columns) headRow.append(el('th', null, column));
+  thead.append(headRow);
+  table.append(thead);
+
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr');
+    for (const column of columns) {
+      const value = row[column];
+      tr.append(el('td', value === null ? 'null' : null, value === null ? 'NULL' : String(value)));
+    }
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  return table;
 }
 
 function addTutorMessage(role, content) {
@@ -382,7 +446,7 @@ function updateHardcoreProgress(lesson) {
 
   hardcoreProgressEl.innerHTML = '';
   const label = el('div', 'progress-label');
-  label.append(el('strong', null, `${percent}% mastery`));
+  label.append(el('strong', null, `${percent}% of library completed`));
   label.append(el('span', null, `${completed} of ${total} activities`));
   const bar = el('div', 'progress-track');
   const fill = el('span');
@@ -606,26 +670,6 @@ function renderActivityChecks(lesson, activity) {
   return group;
 }
 
-function renderHardcoreIntro(container, lesson) {
-  const hardcore = lesson.hardcore;
-  const intro = el('section', 'hardcore-intro');
-  const heading = el('div', 'hardcore-heading');
-  heading.append(el('span', 'hardcore-badge', 'HARDCORE'));
-  heading.append(el('span', 'duration', `${lesson.duration} standard · ${hardcore.duration} hardcore`));
-  intro.append(heading);
-  intro.append(el('h3', null, 'Build a mental model, not muscle memory'));
-  intro.append(el('p', null, hardcore.mentalModel));
-  intro.append(el('h4', null, 'Before you begin'));
-  appendList(intro, 'hardcore-list', hardcore.prerequisites);
-  appendDisclosure(
-    intro,
-    'The hardcore learning loop',
-    'Predict before running. Execute and inspect the real result. Change one variable. Explain the result from memory. Mark mastery only when you can reproduce it without the reference.',
-    'learning-loop',
-  );
-  container.append(intro);
-}
-
 function appendSqlAction(container, sql, label, shouldRun = false) {
   const button = el('button', shouldRun ? null : 'ghost', label);
   button.type = 'button';
@@ -649,7 +693,12 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
   tutorButton.addEventListener('click', () =>
     openTutor(lesson, { kind: 'hardcore', activityId: activity.id, label: activity.title }),
   );
-  card.append(tutorButton);
+  if (aiAvailable) card.append(tutorButton);
+  if (!activity.sql && !activity.starterSql && activity.checks?.length) {
+    card.append(renderActivityChecks(lesson, activity));
+    appendActivitySources(card, activity, sourceIndex);
+    return card;
+  }
   card.append(el('p', 'activity-purpose', activity.goal));
   appendDisclosure(card, 'Why this matters', activity.whyItMatters, 'activity-why');
   if (activity.prerequisites?.length) {
@@ -662,7 +711,7 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
     for (const word of activity.vocabulary) {
       const definition = el('p');
       definition.append(el('strong', null, `${word.term}: `));
-      definition.append(document.createTextNode(`${word.simpleMeaning} ${word.technicalMeaning}`));
+      definition.append(document.createTextNode([...new Set([word.simpleMeaning, word.technicalMeaning])].join(' ')));
       if (word.example) definition.append(el('code', null, ` Example: ${word.example}`));
       vocabulary.append(definition);
     }
@@ -673,17 +722,13 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
   for (const step of activity.steps ?? []) {
     const item = el('li');
     item.append(el('strong', null, step.action));
-    item.append(el('p', null, `Why: ${step.reason}`));
-    item.append(el('p', 'expected-result', `Expected result: ${step.expectedResult} ${step.explanation}`));
-    item.append(el('p', 'troubleshooting', `If it differs: ${step.troubleshooting}`));
+    appendDisclosure(item, 'Expected result:', `${step.expectedResult} ${step.explanation}`, 'expected-result');
+    appendDisclosure(item, 'If it differs', step.troubleshooting, 'troubleshooting');
     instructions.append(item);
   }
   card.append(instructions);
 
   if (activity.diagram) card.append(renderDiagram(activity.diagram));
-  if (!activity.sql && !activity.starterSql && activity.checks?.length) {
-    card.append(renderActivityChecks(lesson, activity));
-  }
 
   if (activity.sql) {
     const insights = Object.fromEntries(
@@ -713,7 +758,7 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
     appendSqlAction(solution, activity.solution, 'Run reference', true);
     card.append(solution);
   }
-  if (activity.workedAnswer) {
+  if (activity.workedAnswer && !activity.solution) {
     const answer = el('details', 'drill-help solution');
     answer.append(el('summary', null, 'Reveal worked answer'));
     answer.append(el('p', null, activity.workedAnswer.answer));
@@ -737,6 +782,12 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
   appendList(evidence, 'evidence-list', activity.evidence);
   card.append(evidence);
 
+  appendActivitySources(card, activity, sourceIndex);
+  appendDeepMasteryCheck(card, lesson, activity);
+  return card;
+}
+
+function appendActivitySources(card, activity, sourceIndex) {
   if (activity.sourceIds?.length) {
     const sources = el('p', 'activity-sources');
     sources.append(document.createTextNode('Read this exact part: '));
@@ -758,10 +809,18 @@ function renderDeepActivity(lesson, activity, sourceIndex) {
     card.append(sources);
   }
 
-  if (activity.sql || activity.starterSql) {
-    appendDeepMasteryCheck(card, lesson, activity);
-  }
-  return card;
+}
+
+function labeledPicker(select, id, labelText, helpText) {
+  const control = el('div', 'library-control');
+  const label = el('label', null, labelText);
+  const help = el('small', null, helpText);
+  select.id = id;
+  label.htmlFor = id;
+  help.id = `${id}-help`;
+  select.setAttribute('aria-describedby', help.id);
+  control.append(label, select, help);
+  return control;
 }
 
 function renderDeepCurriculum(container, lesson) {
@@ -769,41 +828,38 @@ function renderDeepCurriculum(container, lesson) {
   if (!deepDive) return;
 
   const sourceIndex = new Map(deepDive.sources.map((source) => [source.id, source]));
-  const overview = el('section', 'deep-overview');
-  overview.append(el('div', 'eyebrow', 'Estimated guided practice'));
-  overview.append(el('h3', null, deepDive.title));
-  overview.append(el('p', null, deepDive.summary));
-  overview.append(el('h4', null, 'Mastery outcomes'));
-  appendList(overview, 'hardcore-list', deepDive.outcomes);
-  const time = deepDive.phases.reduce((total, phase) => total + phase.minutes, 0);
-  overview.append(
-    el(
-      'p',
-      'time-budget',
-      `${deepDive.phases.length} phases · ${deepDive.phases.flatMap((phase) => phase.activities).length} activities · about ${time} minutes (estimate, not a deadline)`,
-    ),
-  );
-  container.append(overview);
-
-  deepDive.phases.forEach((phase, phaseIndex) => {
-    const section = el('details', 'deep-phase');
-    section.open = phaseIndex === 0;
-    const summary = el('summary');
-    const summaryText = el('span');
-    summaryText.append(el('b', null, `${phaseIndex + 1}. ${phase.title}`));
-    summaryText.append(el('small', null, phase.overview));
-    summary.append(summaryText, el('span', 'phase-time', `${phase.minutes} min`));
-    section.append(summary);
-    const body = el('div', 'deep-phase-body');
+  const select = el('select', 'library-picker');
+  const activities = new Map();
+  for (const phase of deepDive.phases) {
+    const group = el('optgroup');
+    group.label = phase.title;
     for (const activity of phase.activities) {
-      body.append(renderDeepActivity(lesson, activity, sourceIndex));
+      const option = el('option', null, activity.title);
+      option.value = activity.id;
+      activities.set(activity.id, activity);
+      group.append(option);
     }
-    section.append(body);
-    container.append(section);
-  });
+    select.append(group);
+  }
+  const body = el('section');
+  const advance = el('button', 'step-next', 'Next investigation →');
+  advance.onclick = () => {
+    select.selectedIndex += 1;
+    select.onchange();
+    select.focus();
+  };
+  select.onchange = () => {
+    const activity = activities.get(select.value);
+    body.replaceChildren(renderDeepActivity(lesson, activity, sourceIndex),
+      el('small', 'time-budget', `${activity.estimatedMinutes.typical} minutes (estimate, not a deadline)`));
+    advance.hidden = select.selectedIndex === select.options.length - 1;
+    updateHardcoreProgress(lesson);
+  };
+  select.onchange();
+  container.append(labeledPicker(select, 'investigation', 'Which investigation?', 'Choose one question to explore. Its instructions appear below.'), body, advance);
 
-  const sources = el('section', 'source-panel');
-  sources.append(el('h3', null, 'Verified source map'));
+  const sources = el('details', 'source-panel');
+  sources.append(el('summary', null, 'Reference sources'));
   sources.append(
     el(
       'p',
@@ -827,45 +883,323 @@ function renderDeepCurriculum(container, lesson) {
   container.append(sources);
 }
 
-function renderLesson(lesson) {
+function prepareEditor(key, initialSql, guideId) {
+  if (draftKey) drafts.set(draftKey, editor.value);
+  draftKey = key;
+  requestId += 1;
+  editor.value = drafts.get(key) ?? initialSql;
+  editor.placeholder = initialSql ? '' : 'Load SQL from a lesson step, or type your own query here.';
+  checkGuideId = guideId;
+  activeCase = null;
+  readExampleResult = null;
+  $('#preview').hidden = true;
+  $('#explain').hidden = false;
+  $('#schema').hidden = learningMode === 'standard';
+  $('#run').textContent = guideId ? 'Check answer' : 'Run';
+  resultEl.replaceChildren(el('p', 'placeholder', guideId
+    ? 'Check your query to compare its result with the reference.'
+    : 'Query results appear here.'));
+  tutorEl.hidden = true;
+  activeTutor = null;
+  hideSqlInsight();
+}
+
+function renderGuide(container, lesson, practice) {
+  const g = lesson.guide;
+  prepareEditor(`${lesson.id}:${practice ? 'practice' : 'example'}`, g.sql, practice ? lesson.id : undefined);
+  const stage = el('div', 'eyebrow', practice ? '2 of 2 · Your turn' : '1 of 2 · Worked example');
+  const heading = el('h2', null, g.question);
+  container.append(stage, heading);
+  if (practice) {
+    container.append(el('p', null, g.task));
+    container.append(el('p', 'summary', 'Change the example in the SQL editor, then choose Check answer.'));
+    appendDisclosure(container, 'Hint', g.hint);
+    const reference = el('details');
+    reference.append(el('summary', null, 'Compare with a solution'), window.SqlGuide.render(g.solution, g.question, g.task));
+    container.append(reference);
+  } else {
+    container.append(el('p', null, g.context), el('h3', null, 'Before you run'), el('p', null, g.predict));
+    const example = el('button', null, 'Run example');
+    const interpretation = el('details');
+    interpretation.append(el('summary', null, 'Read the result'), el('p', null, g.read));
+    readExampleResult = () => {
+      interpretation.open = true;
+      interpretation.querySelector('summary').focus();
+    };
+    example.onclick = () => {
+      runSql(editor.value, undefined, undefined, readExampleResult);
+      resultEl.focus();
+    };
+    container.append(example, interpretation);
+    const annotated = el('details');
+    annotated.append(el('summary', null, 'SQL term guide'), window.SqlGuide.render(g.sql, g.question, g.context));
+    container.append(annotated);
+  }
+  const nav = el('nav', 'guide-actions');
+  const switchStage = el('button', practice ? 'ghost' : null, practice ? 'Back to example' : 'Try it yourself');
+  switchStage.onclick = () => {
+    renderLesson(lesson, !practice);
+    $('#lesson h2').focus();
+  };
+  nav.append(switchStage);
+  if (aiAvailable) {
+    const ask = el('button', 'ghost', 'Ask tutor');
+    ask.onclick = () => openTutor(lesson, { kind: 'guide', label: g.question });
+    nav.append(ask);
+  }
+  heading.tabIndex = -1;
+  container.append(nav);
+}
+
+const caseStages = { diagnose: 'Diagnose', repair: 'Repair', field: 'Field test' };
+
+function updateCaseNavigation(lesson) {
+  const progress = lessonProgress(lesson);
+  const passed = { diagnose: progress.diagnosed, repair: progress.repairSql, field: progress.fieldResult };
+  for (const button of hardcoreProgressEl.querySelectorAll('[data-stage]')) {
+    const stage = button.dataset.stage;
+    button.textContent = `${passed[stage] ? '✓ ' : ''}${caseStages[stage]}`;
+    button.setAttribute('aria-label', `${caseStages[stage]}${passed[stage] ? ', passed' : ''}`);
+  }
+  $('#course-status').textContent = `${lessons.filter((l) => hardcoreProgress[l.id]?.fieldResult).length} / ${lessons.length} field tests passed`;
+}
+
+function renderCase(container, lesson, stage) {
+  const lab = lesson.incident;
+  const progress = lessonProgress(lesson);
+  const field = stage === 'field';
+  const repair = stage === 'repair';
+  const test = lesson.fieldwork;
+  const show = (next) => {
+    renderLesson(lesson, next);
+    $('#lesson h2').focus();
+  };
+  const action = (parent, label, fn, className = '') => {
+    const button = el('button', className, label);
+    button.onclick = fn;
+    parent.append(button);
+    return button;
+  };
+  prepareEditor(`${lesson.id}:case:${stage}`, field ? progress.fieldResult?.sql ?? test.probe : repair ? progress.repairSql ?? lab.broken : lab.broken);
+  activeCase = { lesson, repair, field };
+  $('#explain').hidden = true;
+  $('#schema').hidden = true;
+  $('#preview').hidden = !(repair || field);
+  $('#run').textContent = field ? 'Check field test' : repair ? 'Test repair' : 'Run sample';
+  if (hardcoreProgress.lastCase !== lesson.id || progress.stage !== stage) {
+    hardcoreProgress.lastCase = lesson.id;
+    progress.stage = stage;
+    saveHardcoreProgress();
+  }
+  const stageNav = el('nav', 'case-stages');
+  stageNav.setAttribute('aria-label', 'Case stages');
+  for (const [key, name] of Object.entries(caseStages)) {
+    const button = action(stageNav, name, () => show(key), 'ghost');
+    button.dataset.stage = key;
+    if (key === stage) button.setAttribute('aria-current', 'step');
+  }
+  const courseStatus = el('small');
+  courseStatus.id = 'course-status';
+  hardcoreProgressEl.replaceChildren(stageNav, courseStatus);
+  hardcoreProgressEl.hidden = false;
+  updateCaseNavigation(lesson);
+  const heading = el('h2', null, field ? test.title : lab.title);
+  heading.tabIndex = -1;
+  container.append(el('div', 'eyebrow', field ? 'Field test · live database' : `Case ${lesson.id} · controlled sample`), heading);
+  container.append(el('p', null, field ? test.brief : repair ? lab.task : lab.brief));
+  if (!field) {
+    const inputs = el('div', 'case-inputs');
+    const inspect = (changedSample) => runSql('SELECT * FROM case_input', undefined, { lesson, changedSample });
+    action(inputs, 'Inspect input rows', () => inspect(false), 'ghost');
+    if (repair) action(inputs, 'Inspect changed rows', () => inspect(true), 'ghost');
+    container.append(inputs);
+  }
+  if (stage === 'diagnose') {
+    container.append(el('p', 'summary', 'Run the suspect query in the editor. Use its result to diagnose the report.'), el('h3', null, lab.question));
+    const choices = el('div', 'checkpoint-options');
+    const feedback = el('p', 'checkpoint-feedback');
+    feedback.setAttribute('role', 'status');
+    const proceed = el('button', null, 'Repair the query');
+    proceed.hidden = !progress.diagnosed;
+    proceed.onclick = () => show('repair');
+    lab.choices.forEach((choice, i) => {
+      const option = action(choices, choice, () => {
+        const ok = i === lab.answer;
+        feedback.textContent = ok ? lab.why : lab.retry;
+        feedback.className = `checkpoint-feedback ${ok ? 'correct' : 'incorrect'}`;
+        if (ok) {
+          progress.diagnosed = true;
+          saveHardcoreProgress();
+          updateCaseNavigation(lesson);
+          proceed.hidden = false;
+          for (const candidate of choices.querySelectorAll('button')) candidate.disabled = true;
+          option.classList.add('correct');
+        }
+      }, 'answer-option');
+      option.disabled = Boolean(progress.diagnosed);
+      if (progress.diagnosed && i === lab.answer) option.classList.add('correct');
+    });
+    if (progress.diagnosed) feedback.textContent = lab.why;
+    container.append(choices, feedback, proceed);
+  } else if (repair) {
+    container.append(el('p', 'summary', 'Edit the suspect SQL, then choose Test repair. The same query must work on both samples.'));
+    appendDisclosure(container, 'Hint', lab.hint);
+    const solution = el('details');
+    solution.append(el('summary', null, 'Compare a repair'), window.SqlGuide.render(lab.solution, lab.title, lab.why));
+    container.append(solution);
+    const status = el('p', 'case-status', progress.repairSql ? 'Repair verified on both samples.' : '');
+    status.id = 'case-status';
+    status.setAttribute('role', 'status');
+    const actions = el('nav', 'guide-actions');
+    const transfer = action(actions, 'Take the field test', () => show('field'));
+    transfer.id = 'case-next';
+    transfer.hidden = !progress.repairSql;
+    container.append(status, actions);
+  } else {
+    action(container, 'Inspect live evidence', () => runSql(test.probe, undefined, { lesson, field: true, preview: true }), 'ghost');
+    if (test.plans) {
+      const plans = el('details', 'case-data');
+      plans.append(el('summary', null, 'Queries behind plan_nodes'), el('p', null,
+        'Each run captures EXPLAIN ANALYZE. Your submission and the reference read the same capture. Timings and buffer counts can change on your next run.'));
+      for (const [name, sql] of Object.entries(test.plans)) plans.append(el('b', null, name), el('pre', null, sql));
+      container.append(plans);
+    }
+    container.append(el('h3', null, 'Your deliverable'), el('p', null, test.task));
+    appendDisclosure(container, 'Hint', test.hint);
+    const reference = el('details');
+    reference.append(el('summary', null, 'Compare an approach'), window.SqlGuide.render(test.solution, test.title, test.task));
+    container.append(reference);
+    const status = el('p', 'case-status', progress.fieldResult ? test.meaning : '');
+    status.id = 'case-status';
+    status.setAttribute('role', 'status');
+    container.append(status);
+    if (progress.fieldResult) {
+      const snapshot = el('details', 'case-data');
+      const saved = progress.fieldResult;
+      snapshot.append(el('summary', null, `Saved passing evidence · ${saved.rowCount} row(s)`),
+        resultTable(saved.fields, saved.rows), el('small', null, 'First three rows at most. Run again for current data.'));
+      container.append(snapshot);
+    }
+  }
+  const extra = el('nav', 'guide-actions');
+  const libraryButton = action(extra, 'Extended practice library', async () => {
+    libraryButton.disabled = true;
+    try {
+      if (!lesson.hardcore) {
+        const response = await fetch(`/api/lessons/${lesson.id}/library`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        lesson.hardcore = await response.json();
+      }
+      if (!libraryButton.isConnected) return;
+      renderLesson(lesson, false, 'Investigations');
+      container.querySelector('h2').focus();
+    } catch (error) {
+      extra.append(el('p', 'error', `Could not load the library: ${error.message}`));
+      libraryButton.disabled = false;
+    }
+  }, 'ghost');
+  if (aiAvailable) action(extra, 'Ask tutor', () => openTutor(lesson, { kind: field ? 'fieldwork' : 'incident', label: heading.textContent }), 'ghost');
+  container.append(extra);
+}
+
+function openLesson(lesson) {
+  $('#module-select').value = lesson.id;
+  renderLesson(lesson);
+  $('#lesson h2').focus();
+}
+
+function renderLesson(lesson, practice, library = false) {
+  const index = lessons.indexOf(lesson);
+  $('#previous-lesson').disabled = index === 0;
+  $('#next-lesson').disabled = index === lessons.length - 1;
+  $('#lesson-position').textContent = `${index + 1} of ${lessons.length}`;
+  $('#previous-lesson').onclick = () => openLesson(lessons[index - 1]);
+  $('#next-lesson').onclick = () => openLesson(lessons[index + 1]);
+  $('.lesson-pager').hidden = false;
+  $('#mode-help').textContent = {
+    standard: 'Run an example first. Then change it to answer a question.',
+    workshop: 'Open the steps in order. Load each example into the editor, then run it.',
+    hardcore: 'Find the mistake, fix the query, then try it on the live database.',
+  }[learningMode];
   const container = $('#lesson');
   container.innerHTML = '';
-  container.append(el('h2', null, `${lesson.id} · ${lesson.title}`));
-  container.append(el('p', 'summary', lesson.summary));
-
-  if (lesson.objectives.length) {
-    const list = el('ul', 'objectives');
-    for (const objective of lesson.objectives) list.append(el('li', null, objective));
-    container.append(list);
+  container.scrollTop = 0;
+  if (learningMode === 'standard') {
+    renderGuide(container, lesson, practice);
+    updateHardcoreProgress(lesson);
+    return;
+  }
+  if (learningMode === 'hardcore' && !library) {
+    const progress = lessonProgress(lesson);
+    renderCase(container, lesson, practice ?? (Object.hasOwn(caseStages, progress.stage) ? progress.stage
+      : progress.repairSql ? 'field' : progress.diagnosed ? 'repair' : 'diagnose'));
+    return;
+  }
+  prepareEditor(`${lesson.id}:workbench`, '');
+  if (library) {
+    const back = el('button', 'ghost', 'Back to incident');
+    back.onclick = () => { renderLesson(lesson); $('#lesson h2').focus(); };
+    container.append(back);
+  }
+  const heading = el('h2', null, library ? `Extended practice · ${lesson.title}` : `${lesson.id} · ${lesson.title}`);
+  heading.tabIndex = -1;
+  container.append(heading);
+  if (library) {
+    const choose = el('select', 'library-picker');
+    const collections = {
+      Investigations: ['Investigations', 'Explore one database question at a time.'],
+      'Retrieval and drills': ['Quizzes and SQL exercises', 'Answer from memory, then try writing a query.'],
+      'Workshop steps': ['Workshop steps', 'Follow the full lesson in order, one step at a time.'],
+    };
+    for (const [value, [name]] of Object.entries(collections)) {
+      const option = el('option', null, name);
+      option.value = value;
+      choose.append(option);
+    }
+    choose.value = library;
+    choose.onchange = () => {
+      renderLesson(lesson, false, choose.value);
+      container.querySelector('.library-picker').focus();
+    };
+    container.append(labeledPicker(choose, 'practice-collection', 'Type of extra practice', collections[library][1]));
+    if (library === 'Investigations') {
+      renderDeepCurriculum(container, lesson);
+      return;
+    }
+  }
+  if (!library) {
+    container.append(el('p', 'summary', lesson.summary));
+    if (lesson.objectives.length) {
+      const list = el('ul', 'objectives');
+      for (const objective of lesson.objectives) list.append(el('li', null, objective));
+      container.append(list);
+    }
   }
 
   const hardcoreEnabled = learningMode === 'hardcore' && lesson.hardcore;
-  if (hardcoreEnabled) renderHardcoreIntro(container, lesson);
-  if (hardcoreEnabled) renderDeepCurriculum(container, lesson);
 
-  lesson.steps.forEach((step, index) => {
-    const wrapper = el('div', 'step');
-    wrapper.append(el('h3', null, `${index + 1}. ${step.title}`));
-    if (hardcoreEnabled) {
-      appendDisclosure(
-        wrapper,
-        'Predict before you run',
-        'Without executing the SQL, describe what will change, what shape the result will have, and which database feature does the work.',
-        'prediction',
-      );
-    }
+  if (!library || library === 'Workshop steps') lesson.steps.forEach((step, index) => {
+    const wrapper = el('details', 'step');
+    wrapper.open = !hardcoreEnabled && index === 0;
+    wrapper.append(el('summary', null, `${index + 1}. ${step.title}`));
     if (step.explain) wrapper.append(el('p', null, step.explain));
-    if (step.analogy) wrapper.append(renderDiagram(step.analogy, 'analogy'));
-    if (step.diagram) wrapper.append(renderDiagram(step.diagram));
-    if (step.sql) {
-      wrapper.append(window.SqlGuide.render(step.sql, step.title, step.explain));
-      const button = el('button', 'ghost', 'Load into editor');
-      button.addEventListener('click', () => {
-        editor.value = step.sql;
-        editor.focus();
-        runSql(step.sql);
+    if (step.diagram || step.analogy) {
+      const visual = el('details');
+      visual.append(el('summary', null, 'Optional illustration'));
+      visual.addEventListener('toggle', () => {
+        if (!visual.open || visual.childElementCount > 1) return;
+        if (step.diagram) visual.append(renderDiagram(step.diagram));
+        else visual.append(renderDiagram(step.analogy, 'analogy'));
       });
-      wrapper.append(button);
+      wrapper.append(visual);
+    }
+    if (step.cliAction) wrapper.append(el('p', 'aside-note', `For this scripted measurement, follow the module in the terminal: npm run lesson ${lesson.id}`));
+    if (step.sql) {
+      const statements = Array.isArray(step.sql) ? step.sql : [step.sql];
+      statements.forEach((sql, i) => {
+        wrapper.append(window.SqlGuide.render(sql, step.title, step.explain));
+        appendSqlAction(wrapper, sql, statements.length > 1 ? `Load statement ${i + 1}` : 'Load into editor');
+      });
     }
     const tutorButton = el('button', 'ghost', 'Ask AI');
     tutorButton.disabled = !aiAvailable;
@@ -873,22 +1207,30 @@ function renderLesson(lesson) {
     tutorButton.addEventListener('click', () =>
       openTutor(lesson, { kind: 'step', stepIndex: index, label: `Example ${index + 1}: ${step.title}` }),
     );
-    wrapper.append(tutorButton);
+    if (aiAvailable) wrapper.append(tutorButton);
     if (step.takeaway) wrapper.append(el('div', 'aside-take', `Takeaway: ${step.takeaway}`));
     if (step.note) wrapper.append(el('div', 'aside-note', `Note: ${step.note}`));
     if (hardcoreEnabled) {
-      appendDisclosure(
-        wrapper,
-        'Make it stick',
-        'Change one safe input such as a time window, grouping column, threshold, or LIMIT. Predict the difference, run it, then explain why the output or plan changed.',
-        'make-it-stick',
-      );
       appendMasteryCheck(wrapper, lesson, 'steps', index, 'I predicted, experimented, and can explain this step');
+    }
+    if (index + 1 < lesson.steps.length || lesson.challenge) {
+      const advance = el('button', 'step-next', index + 1 < lesson.steps.length ? 'Next step →' : 'Go to challenge →');
+      advance.onclick = () => {
+        wrapper.open = false;
+        if (index + 1 < lesson.steps.length) {
+          const next = wrapper.nextElementSibling;
+          next.open = true;
+          next.querySelector('summary').focus();
+        } else {
+          container.querySelector('.challenge-heading').focus();
+        }
+      };
+      wrapper.append(advance);
     }
     container.append(wrapper);
   });
 
-  if (hardcoreEnabled) {
+  if (library === 'Retrieval and drills') {
     const checks = el('section', 'hardcore-section');
     checks.append(el('h3', null, 'Closed-book retrieval'));
     checks.append(
@@ -905,6 +1247,10 @@ function renderLesson(lesson) {
 
     const drills = el('section', 'hardcore-section');
     drills.append(el('h3', null, 'Deliberate practice'));
+    if (lesson.hardcore.drillSetup) {
+      drills.append(el('p', null, lesson.hardcore.drillSetup.note));
+      appendSqlAction(drills, lesson.hardcore.drillSetup.sql, 'Load bitmap setup SQL');
+    }
     drills.append(
       el(
         'p',
@@ -921,16 +1267,18 @@ function renderLesson(lesson) {
     container.append(pitfalls);
   }
 
-  if (lesson.challenge) {
+  if (lesson.challenge && library !== 'Retrieval and drills') {
     const wrapper = el('div', 'step');
-    wrapper.append(el('h3', null, hardcoreEnabled ? 'Final transfer challenge' : 'Challenge'));
+    const challengeHeading = el('h3', 'challenge-heading', hardcoreEnabled ? 'Final transfer challenge' : 'Challenge');
+    challengeHeading.tabIndex = -1;
+    wrapper.append(challengeHeading);
     wrapper.append(el('p', null, lesson.challenge.prompt));
-    if (lesson.challenge.hint) wrapper.append(el('div', 'aside-note', `Hint: ${lesson.challenge.hint}`));
+    if (lesson.challenge.hint) appendDisclosure(wrapper, 'Hint', lesson.challenge.hint);
     const tutorButton = el('button', 'ghost', 'Ask AI for a hint');
     tutorButton.disabled = !aiAvailable;
     tutorButton.title = aiAvailable ? 'Ask the tutor about this challenge' : 'Configure OPENAI_API_KEY to enable AI tutoring';
     tutorButton.addEventListener('click', () => openTutor(lesson, { kind: 'challenge', label: 'Challenge' }));
-    wrapper.append(tutorButton);
+    if (aiAvailable) wrapper.append(tutorButton);
     container.append(wrapper);
   }
   updateHardcoreProgress(lesson);
@@ -969,16 +1317,21 @@ async function loadSchema() {
 }
 
 async function init() {
-  const [lessonResponse, aiResponse] = await Promise.all([fetch('/api/lessons'), fetch('/api/ai/status')]);
+  const [lessonResponse, aiResponse] = await Promise.all([fetch('/api/lessons?view=course'), fetch('/api/ai/status')]);
   lessons = await lessonResponse.json();
   const aiStatus = await aiResponse.json();
   aiAvailable = aiStatus.available;
   const select = $('#module-select');
   learningModeSelect.value = learningMode;
+  const core = el('optgroup');
+  core.label = 'Core lessons — start with 00';
+  const advanced = el('optgroup');
+  advanced.label = 'Advanced topics — choose as needed';
+  select.append(core, advanced);
   for (const lesson of lessons) {
     const option = el('option', null, `${lesson.id} · ${lesson.title}`);
     option.value = lesson.id;
-    select.append(option);
+    (Number(lesson.id) <= 8 ? core : advanced).append(option);
   }
   select.addEventListener('change', () => {
     renderLesson(lessons.find((l) => l.id === select.value));
@@ -992,9 +1345,15 @@ async function init() {
     tutorEl.hidden = true;
     activeTutor = null;
   });
-  if (lessons.length) renderLesson(lessons[0]);
+  if (lessons.length) {
+    const first = learningMode === 'hardcore' && lessons.find((l) => l.id === hardcoreProgress.lastCase) || lessons[0];
+    select.value = first.id;
+    renderLesson(first);
+  }
 
-  $('#run').addEventListener('click', () => runSql(editor.value));
+  const runEditor = () => runSql(editor.value, checkGuideId, activeCase, readExampleResult);
+  $('#preview').onclick = () => runSql(editor.value, undefined, { ...activeCase, repair: false, preview: true });
+  $('#run').addEventListener('click', runEditor);
   for (const surface of [$('#lesson'), resultEl]) {
     surface.addEventListener('pointerover', (event) => {
       const token = event.target.closest('.sql-token');
@@ -1031,11 +1390,13 @@ async function init() {
   editor.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
-      runSql(editor.value);
+      runEditor();
     }
   });
 
   await loadSchema();
 }
 
-init();
+init().catch((error) => {
+  $('#lesson').replaceChildren(el('p', 'error', `Could not load the course: ${error.message}`));
+});

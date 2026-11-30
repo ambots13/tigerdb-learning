@@ -2,6 +2,59 @@
 
 # Module 13 · The analytics toolkit
 
+## Guided lab: Did the machine spend more time on or off?
+
+**Try it:** `npm run study 13` or select this module in the browser's Guided lab.
+
+A state-change log records transitions, not regular samples. A state lasts until the next timestamp. Toolkit’s state_agg builds that timeline; duration_in measures time in one state.
+
+**Predict:** From 10:00 to 10:10 the log says on, off, on. Does seeing “on” twice prove it lasted longer?
+
+```sql
+WITH log(t, state) AS (VALUES
+  (timestamptz '2025-01-01 10:00+00', 'on'),
+  (timestamptz '2025-01-01 10:02+00', 'off'),
+  (timestamptz '2025-01-01 10:10+00', 'on')
+)
+SELECT duration_in(state_agg(t, state), 'on') AS on_time FROM log;
+```
+
+<details><summary>Read the result</summary>
+
+Only two minutes of on-time are known. The final “on” starts at the end of observation; the log gives it no measurable duration yet. Counting rows would give the opposite impression.
+
+</details>
+
+**Your turn:** Using the same log, report the number of seconds spent off as off_seconds.
+
+<details><summary>Hint</summary>
+
+Ask duration_in for 'off', then use extract(epoch FROM ...) to turn the interval into seconds.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH log(t, state) AS (VALUES
+  (timestamptz '2025-01-01 10:00+00', 'on'),
+  (timestamptz '2025-01-01 10:02+00', 'off'),
+  (timestamptz '2025-01-01 10:10+00', 'on')
+)
+SELECT extract(epoch FROM duration_in(state_agg(t, state), 'off')) AS off_seconds
+FROM log;
+```
+
+</details>
+
+## Hardcore: Why did seven minutes of uptime become ten?
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Measure silence under an explicit liveness contract**.
+
+Use heartbeat_agg and downtime. Return sensor_id and down_seconds for sensors 6 and 7 over [end − 4 days, end), sorted by sensor_id.
+
+## Full workshop
+
 States, uptime, downsampling and OHLC: the hyperfunctions that answer questions plain SQL struggles with.
 
 **Run it:** `npm run lesson 13` · ~11 min
@@ -196,26 +249,7 @@ LIMIT 6;
 
 state_agg, heartbeat_agg, candlestick, and time_weight are documented two-step aggregates whose states can be combined with matching rollup functions. LTTB is a downsampling aggregate returning a timevector and should not be presented as the same rollup pattern.
 
-> **Everyday analogy — Keep the Lego model, not just one answer about it**
-
-```mermaid
-flowchart LR
-  BLOCKS["Many loose Lego blocks"] --> MODEL["Build a reusable model"]
-  MODEL --> TALL["Ask: how tall?"]
-  MODEL --> RED["Ask: how many red blocks?"]
-  MODEL --> WEIGHT["Ask: how heavy?"]
-  NUMBER["Store only one answer"] --> LIMIT["Cannot answer a different question later"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef good fill:#173b2a,stroke:#3fb950,color:#ffffff
-  classDef bad fill:#3d2020,stroke:#f85149,color:#ffffff
-  class MODEL main
-  class TALL,RED,WEIGHT good
-  class NUMBER,LIMIT bad
-```
-
-_A finished Lego model can answer several questions: how tall, how many red blocks, or how heavy. One written number cannot._
-
-> **Back to the database** Loose blocks are raw rows, the reusable Lego model is intermediate aggregate state, combining models is rollup, and each question is an accessor such as duration or delta.
+<details><summary>Two-step aggregates store state before deriving answers</summary>
 
 ```mermaid
 flowchart LR
@@ -233,7 +267,9 @@ flowchart LR
   class A1,A2,VECTOR,NOTE,NOTE2 answer
 ```
 
-_Intermediate states can be rolled up across buckets and reused by several accessors; LTTB follows a separate downsampling path._
+Intermediate states can be rolled up across buckets and reused by several accessors; LTTB follows a separate downsampling path.
+
+</details>
 
 ```sql
 SELECT

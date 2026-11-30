@@ -61,7 +61,7 @@ export const hardcoreByLesson = {
       drill(
         'Find the fleet objects',
         'Use catalogs to classify sensors and readings as ordinary tables or hypertables.',
-        "SELECT table_name FROM timescaledb_information.hypertables;",
+        "SELECT hypertable_schema, hypertable_name FROM timescaledb_information.hypertables;",
         'Compare pg_class relations with the hypertables view.',
         "SELECT c.relname,\n       CASE WHEN h.hypertable_name IS NULL THEN 'ordinary' ELSE 'hypertable' END AS kind\nFROM pg_class c\nJOIN pg_namespace n ON n.oid = c.relnamespace\nLEFT JOIN timescaledb_information.hypertables h\n  ON h.hypertable_schema = n.nspname AND h.hypertable_name = c.relname\nWHERE n.nspname = 'public' AND c.relname IN ('sensors', 'readings')\nORDER BY c.relname;",
         'Verify readings is a hypertable and sensors is ordinary.',
@@ -375,6 +375,10 @@ export const hardcoreByLesson = {
     ],
   },
   '10': {
+    drillSetup: {
+      note: 'These two drills use the optional roaringbitmap extension. On a fresh lab, load this setup SQL and choose Run once before starting either drill. This installs the extension in the current database.',
+      sql: 'CREATE EXTENSION IF NOT EXISTS roaringbitmap;',
+    },
     duration: '26 min',
     mentalModel:
       'A roaring bitmap is a compact, exact set of nonnegative integer IDs with fast union, intersection, and difference. Unlike count(distinct), the set itself is composable, so per-bucket bitmap states can roll up to arbitrary ranges and answer retention or churn without raw events.',

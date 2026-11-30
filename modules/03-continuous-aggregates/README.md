@@ -2,6 +2,51 @@
 
 # Module 03 · Continuous aggregates
 
+## Guided lab: Can an hourly summary answer a daily question?
+
+**Try it:** `npm run study 03` or select this module in the browser's Guided lab.
+
+A continuous aggregate stores summaries by time bucket instead of rescanning every reading. What you store limits what you can calculate later. These two hourly summaries record total temperature and number of samples.
+
+**Predict:** The first hour has one reading of 30; the next has three readings of 10. Should the daily mean be halfway between 30 and 10?
+
+```sql
+WITH hourly(total, samples) AS (VALUES (30, 1), (30, 3))
+SELECT total / samples AS hourly_mean, samples
+FROM hourly ORDER BY samples;
+```
+
+<details><summary>Read the result</summary>
+
+Averaging the two displayed means gives 20. That counts hours equally, not samples. Keeping sums and counts lets a later rollup recover 60 / 4 = 15 without the original readings.
+
+</details>
+
+**Your turn:** Combine the two hourly summaries into one sample-weighted mean named daily_mean. Use numeric division so a fractional result would survive.
+
+<details><summary>Hint</summary>
+
+Add the totals and counts separately before dividing. Cast the numerator to numeric.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH hourly(total,samples) AS (VALUES (30,1),(30,3))
+SELECT sum(total)::numeric / sum(samples) AS daily_mean FROM hourly;
+```
+
+</details>
+
+## Hardcore: The daily error rate jumped after an hourly rollup
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Publish an honest fleet humidity coverage rate**.
+
+Use all readings. Return one row: hours (number of occupied hourly buckets) and coverage_pct (percentage of samples with non-null humidity, rounded to two decimals).
+
+## Full workshop
+
 Pre-compute rollups that refresh incrementally, and measure the speedup yourself.
 
 **Run it:** `npm run lesson 03` · ~10 min
@@ -32,24 +77,7 @@ GROUP BY bucket, sensor_id;
 
 A continuous aggregate is a materialized view that TimescaleDB keeps up to date incrementally: it tracks which time ranges changed and re-materializes only those. The definition must contain a time_bucket() on the hypertable's time column. WITH NO DATA means "create it empty and let me decide when to fill it" - always use it on a large table.
 
-> **Everyday analogy — A scoreboard instead of recounting every marble**
-
-```mermaid
-flowchart LR
-  MARBLES["Many marbles in daily jars"] --> SCORES["Write one total on each jar"]
-  CHANGE["Add a marble to Tuesday"] --> NOTE["Mark Tuesday as changed"]
-  NOTE --> RECOUNT["Recount Tuesday only"]
-  RECOUNT --> SCORES
-  SCORES --> FAST["Read the jar totals quickly"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef good fill:#173b2a,stroke:#3fb950,color:#ffffff
-  class SCORES,NOTE main
-  class RECOUNT,FAST good
-```
-
-_Keep a score for each jar. When one jar changes, recount only that jar—not the whole room._
-
-> **Back to the database** Marbles are raw rows, each jar is a time bucket, the written score is a materialized aggregate, and the note saying “this jar changed” is an invalidation.
+<details><summary>How a continuous aggregate stays current</summary>
 
 ```mermaid
 flowchart LR
@@ -67,7 +95,9 @@ flowchart LR
   class REFRESH action
 ```
 
-_TimescaleDB records which time range changed, refreshes only the affected summary buckets, and can read the newest unsummarized rows directly._
+TimescaleDB records which time range changed, refreshes only the affected summary buckets, and can read the newest unsummarized rows directly.
+
+</details>
 
 ```sql
 DROP MATERIALIZED VIEW IF EXISTS readings_daily CASCADE;

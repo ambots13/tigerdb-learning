@@ -85,6 +85,9 @@ function normalize(value) {
 /** Numeric comparison with a small relative tolerance, string comparison otherwise. */
 function sameValue(a, b) {
   if (a === null || b === null) return a === b;
+  if (typeof a === 'boolean' || typeof b === 'boolean') return a === b;
+  // Bit strings are membership vectors: dropping a leading zero changes the set.
+  if ([a, b].some((value) => typeof value === 'string' && /^0\d/.test(value))) return a === b;
   const na = Number(a);
   const nb = Number(b);
   if (Number.isFinite(na) && Number.isFinite(nb) && a !== '' && b !== '') {
@@ -99,9 +102,9 @@ function sameValue(a, b) {
  * matters: checking only the shape of the result would accept an answer like
  * `SELECT 1 AS old_chunks`.
  */
-function compareRows(actual, expected) {
+export function compareRows(actual, expected) {
   if (actual.length !== expected.length) {
-    return { ok: false, reason: `expected ${expected.length} row(s), got ${actual.length}` };
+    return { ok: false, rowIndex: Math.min(expected.length, actual.length), reason: `expected ${expected.length} row(s), got ${actual.length}` };
   }
   if (!expected.length) return { ok: true };
 
@@ -117,7 +120,8 @@ function compareRows(actual, expected) {
       if (!sameValue(normalize(actual[i][column]), normalize(expected[i][column]))) {
         return {
           ok: false,
-          reason: `row ${i + 1}, column "${column}" is ${JSON.stringify(normalize(actual[i][column]))}`,
+          rowIndex: i,
+          reason: `row ${i + 1}, column "${column}" returned ${JSON.stringify(normalize(actual[i][column]))}; expected ${JSON.stringify(normalize(expected[i][column]))}`,
         };
       }
     }
@@ -151,19 +155,21 @@ async function runStep(step, index, total, options, prompt) {
     // implicit transaction, and procedures such as refresh_continuous_aggregate
     // are not allowed there.
     let result;
-    for (const statement of statements) {
+    for (const [index, statement] of statements.entries()) {
+      const expectedCode = step.expectError?.statement === index + 1 ? step.expectError.code : null;
       const started = Date.now();
       try {
         result = await query(statement);
       } catch (error) {
         // Some steps deliberately run SQL that fails, to teach the error itself.
-        if (step.expectError) {
+        if (expectedCode && error.code === expectedCode) {
           print(`\n  ${c.yellow('✗ expected error:')} ${error.message}`);
           if (error.hint) print(`  ${c.gray(`HINT: ${error.hint}`)}`);
           continue;
         }
         throw error;
       }
+      if (expectedCode) throw new Error(`Statement ${index + 1} should have failed with SQLSTATE ${expectedCode}.`);
       const elapsed = Date.now() - started;
 
       if (result.rows.length) {
@@ -202,7 +208,6 @@ async function runStep(step, index, total, options, prompt) {
 async function runChallenge(challenge, options, prompt) {
   print(heading('Challenge'));
   print('\n' + wrap(challenge.prompt, '  '));
-  if (challenge.hint) print(callout('Hint', challenge.hint, c.blue));
 
   if (options.auto) {
     // Two assertions: the reference solution still works, and the grader is not
@@ -238,9 +243,14 @@ async function runChallenge(challenge, options, prompt) {
   }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    print(`\n  ${c.dim('Type your SQL on one line. [Enter] to reveal the answer.')}`);
+    print(`\n  ${c.dim('Type SQL on one line, ? for a hint, or Enter for the solution.')}`);
     const answer = (await prompt.ask('  sql> ')).trim();
     if (!answer) break;
+    if (answer === '?') {
+      print(callout('Hint', challenge.hint, c.blue));
+      attempt -= 1;
+      continue;
+    }
     try {
       const result = await query(answer);
       print('\n' + table(result.rows, result.fields, 10));
@@ -304,7 +314,9 @@ export async function runLesson(lesson, options = {}) {
     }
 
     print('\n' + rule('═'));
-    print(`  ${c.green(c.bold('Module complete.'))}`);
+    print(challengePassed
+      ? `  ${c.green(c.bold('Module complete.'))}`
+      : `  ${c.yellow('Practice unfinished. Retry the challenge without the solution.')}`);
     if (lesson.next) print(`  ${c.gray(lesson.next)}`);
     print(rule('═') + '\n');
     return { completed: true, challengePassed };

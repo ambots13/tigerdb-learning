@@ -2,6 +2,54 @@
 
 # Module 07 · Performance optimization
 
+## Guided lab: Does asking for fewer rows mean reading fewer chunks?
+
+**Try it:** `npm run study 07` or select this module in the browser's Guided lab.
+
+LIMIT controls the size of the answer. A time predicate can also rule out chunks before their contents are read. Inspect the plan for fetching one sensor’s readings rather than guessing from elapsed time.
+
+**Predict:** Without a time range, can the planner eliminate last month simply because we ask for three rows?
+
+```sql
+EXPLAIN (COSTS OFF)
+SELECT time, temperature FROM readings
+WHERE sensor_id = 1
+ORDER BY time DESC LIMIT 3;
+```
+
+<details><summary>Read the result</summary>
+
+Look below Limit for chunk scans. A chunk listed in an estimated plan is a candidate, not proof it was read. Ordered scans may stop early. A time predicate says something stronger: older chunks cannot contain a match.
+
+</details>
+
+**Your turn:** Replay the dashboard as it looked one day before the newest reading. Return the three latest readings for sensor 1 at or before that cutoff, as time and temperature, newest first.
+
+<details><summary>Hint</summary>
+
+Remove EXPLAIN to return rows. Use max(time) from readings minus one day as the upper bound, not today’s clock.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT time, temperature FROM readings
+WHERE sensor_id = 1
+  AND time <= (SELECT max(time) FROM readings) - INTERVAL '1 day'
+ORDER BY time DESC LIMIT 3;
+```
+
+</details>
+
+## Hardcore: The fastest query still reads the most pages
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Compare block work, not stopwatch anecdotes**.
+
+Return probe and blocks (shared hits plus reads) for each root, in ascending probe-name order. Do not sum descendants or assume which query wins.
+
+## Full workshop
+
 Index for your real access pattern, size chunks sensibly, and read plans with confidence.
 
 **Run it:** `npm run lesson 07` · ~10 min
@@ -85,6 +133,8 @@ ALTER TABLE readings DROP COLUMN firmware;
 
 A documented starting criterion is that indexes for all chunks currently receiving writes fit in roughly 25% of available memory. Estimate index growth, then measure: overly wide chunks pressure the cache, while overly narrow chunks increase metadata and planning overhead.
 
+<details><summary>Chunk interval is a balance, not a maximum</summary>
+
 ```mermaid
 flowchart LR
   NARROW["Too narrow"] --> NM["Many chunks and more planning work"]
@@ -97,7 +147,9 @@ flowchart LR
   class BALANCED,BM,MEASURE good
 ```
 
-_Narrow chunks multiply planning metadata; wide chunks enlarge active indexes and reduce pruning precision._
+Narrow chunks multiply planning metadata; wide chunks enlarge active indexes and reduce pruning precision.
+
+</details>
 
 ```sql
 SELECT

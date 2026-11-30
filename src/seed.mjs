@@ -156,7 +156,7 @@ async function main() {
   );
 
   const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-  console.log(`\n  Done in ${elapsed}s. Start learning: ${c.bold('npm run lesson 01')}\n`);
+  console.log(`\n  Done in ${elapsed}s. Start learning: ${c.bold('npm run play')} or ${c.bold('npm run study 00')}\n`);
 }
 
 main()

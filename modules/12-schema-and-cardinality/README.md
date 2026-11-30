@@ -2,6 +2,54 @@
 
 # Module 12 · Schema design & cardinality
 
+## Guided lab: Would this segment key put any readings together?
+
+**Try it:** `npm run study 12` or select this module in the browser's Guided lab.
+
+Columnstore batches are built within a chunk and segment key. If every row has a different key, very few values can share a batch. Test a candidate on one day, not across the whole fleet history.
+
+**Predict:** Sensors report repeatedly. Should the number of distinct sensor IDs equal the number of readings?
+
+```sql
+WITH day AS (
+  SELECT * FROM readings
+  WHERE time > (SELECT max(time) FROM readings) - interval '1 day'
+)
+SELECT count(*) AS rows, count(DISTINCT sensor_id) AS sensor_keys FROM day;
+```
+
+<details><summary>Read the result</summary>
+
+Compare rows with sensor_keys. Their ratio estimates how many values could share each sensor segment on this day. This is a screening measurement, not a compression ratio: layout and the queries you run still matter.
+
+</details>
+
+**Your turn:** Test time instead of sensor_id as a segment key on the same day. Return the average rows per distinct timestamp as rows_per_key, rounded to one decimal.
+
+<details><summary>Hint</summary>
+
+Divide a numeric count of all rows by count(DISTINCT time), then round the result.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+SELECT round(count(*)::numeric / count(DISTINCT time), 1) AS rows_per_key
+FROM readings
+WHERE time > (SELECT max(time) FROM readings) - interval '1 day';
+```
+
+</details>
+
+## Hardcore: A fleet-wide average hides one-row segments
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Measure the weakest chunk for your segment key**.
+
+For each physical readings table, calculate average readings per distinct sensor. Return the three lowest as chunk (tableoid::regclass::text) and rows_per_sensor rounded to one decimal. Rank by the rounded value, then chunk name.
+
+## Full workshop
+
 The two modelling choices that decide your compression ratio and query speed: table shape and segmentby.
 
 **Run it:** `npm run lesson 12` · ~11 min
@@ -22,6 +70,8 @@ Inside a columnar chunk, rows are grouped into batches by the segmentby column. 
 
 Pick a repeated column that matches important equality filters, then measure. We will now do the opposite on purpose to see what happens.
 
+<details><summary>Low-cardinality segment keys create useful batches</summary>
+
 ```mermaid
 flowchart TD
   SAME["Same source rows"] --> GOOD["segmentby device_id: 20 repeated values"]
@@ -36,7 +86,9 @@ flowchart TD
   class BAD,BB,RESULTB bad
 ```
 
-_Repeated device IDs form substantial batches; a nearly unique request ID fragments rows into tiny batches._
+Repeated device IDs form substantial batches; a nearly unique request ID fragments rows into tiny batches.
+
+</details>
 
 ```sql
 SELECT 'about to build the same data twice, segmented two different ways' AS plan;

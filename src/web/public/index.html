@@ -16,41 +16,42 @@
       <aside id="sidebar">
         <div class="sidebar-head">
           <div class="sidebar-control">
-            <label for="module-select">Module</label>
-            <select id="module-select"></select>
+            <label for="module-select">Lesson topic</label>
+            <select id="module-select" aria-describedby="topic-help"></select>
+            <small id="topic-help">New here? Start with 00, then follow the lessons in order.</small>
           </div>
           <div class="sidebar-control mode-control">
-            <label for="learning-mode">Learning mode</label>
-            <select id="learning-mode">
-              <option value="standard">Standard</option>
-              <option value="hardcore">Hardcore</option>
+            <label for="learning-mode">How to practice this topic</label>
+            <select id="learning-mode" aria-describedby="mode-help">
+              <option value="standard">Guided lab — start here</option>
+              <option value="workshop">Full workshop — follow the steps</option>
+              <option value="hardcore">Hardcore practice — solve a case</option>
             </select>
+            <small id="mode-help"></small>
           </div>
         </div>
         <div id="hardcore-progress" class="hardcore-progress" hidden></div>
-        <p class="sql-guide-hint">Hover or focus highlighted SQL for explanations and useful alternatives.</p>
         <div id="lesson" class="lesson"></div>
+        <nav class="lesson-pager" aria-label="Lesson navigation" hidden>
+          <button type="button" class="ghost" id="previous-lesson">Previous lesson</button>
+          <small id="lesson-position"></small>
+          <button type="button" id="next-lesson">Next lesson →</button>
+        </nav>
       </aside>
 
       <section class="workbench">
         <div class="editor-wrap">
           <div class="editor-head">
-            <span>SQL</span>
+            <label for="sql">SQL editor</label>
             <span class="hint">Ctrl/Cmd + Enter to run</span>
-            <button id="explain" class="ghost">Explain</button>
+            <button id="explain" class="ghost" title="Run the query and show how the database executes it">Query plan</button>
+            <button id="preview" class="ghost" hidden>Run only</button>
             <button id="run">Run</button>
           </div>
-          <textarea id="sql" spellcheck="false">SELECT time_bucket('1 hour', time) AS bucket,
-       sensor_id,
-       round(avg(temperature)::numeric, 2) AS avg_temp
-FROM readings
-WHERE time >= now() - INTERVAL '6 hours'
-GROUP BY bucket, sensor_id
-ORDER BY bucket DESC, sensor_id
-LIMIT 20;</textarea>
+          <textarea id="sql" spellcheck="false"></textarea>
         </div>
-        <div id="result" class="result">
-          <p class="placeholder">Run a query, or click any <code>Run this</code> button in a lesson step.</p>
+        <div id="result" class="result" role="region" aria-label="Query results" tabindex="-1">
+          <p class="placeholder">Query results appear here.</p>
         </div>
         <section id="tutor" class="tutor" hidden aria-live="polite">
           <div class="tutor-head">

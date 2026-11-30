@@ -1,4 +1,19 @@
 export default {
+  guide: {
+    question: 'Does this database understand time-series SQL?',
+    context: 'SQL is the language you use to ask a database a question. Your first question is already written: which time-series tools are installed here? PostgreSQL calls these add-ons extensions.',
+    predict: 'Read FROM first: pg_extension lists installed extensions, one per row. WHERE keeps the two names we want; SELECT picks the columns to display. If both tools are installed, how many rows will you see?',
+    sql: `SELECT extname, extversion
+FROM pg_extension
+WHERE extname IN ('timescaledb', 'timescaledb_toolkit')
+ORDER BY extname;`,
+    read: 'Read across one row: extname identifies an extension; extversion is its installed version, not the PostgreSQL version. Two rows means both are installed. One row means only that named extension was found.',
+    task: 'A teammate needs only the Toolkit version. Return one row with one column named toolkit_version.',
+    hint: 'Use WHERE to keep one extension and AS to give its version column the requested name.',
+    solution: `SELECT extversion AS toolkit_version
+FROM pg_extension
+WHERE extname = 'timescaledb_toolkit';`,
+  },
   title: 'Setup & orientation',
   duration: '4 min',
   requiresSeed: false,

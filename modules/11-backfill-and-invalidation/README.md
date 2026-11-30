@@ -2,6 +2,59 @@
 
 # Module 11 · Continuous aggregates in production
 
+## Guided lab: Which stored hour becomes stale after a late arrival?
+
+**Try it:** `npm run study 11` or select this module in the browser's Guided lab.
+
+A device uploads an old reading at 14:05. A continuous aggregate groups by measurement time, not upload time. A refresh limited to recent hours may therefore miss the correction.
+
+**Predict:** Both readings arrived together. Will correcting the 13:00 summary fix both?
+
+```sql
+WITH late(measured, arrived) AS (VALUES
+  (timestamptz '2025-01-01 09:59+00', timestamptz '2025-01-01 14:05+00'),
+  (timestamptz '2025-01-01 13:02+00', timestamptz '2025-01-01 14:05+00')
+)
+SELECT time_bucket('1 hour', measured) AS bucket, arrived - measured AS delay
+FROM late ORDER BY bucket;
+```
+
+<details><summary>Read the result</summary>
+
+The affected hours start at 09:00 and 13:00. Refreshing only [13:00,14:00) misses the older bucket. A refresh window must cover whole buckets; its start needs to account for the lateness you intend to support.
+
+</details>
+
+**Your turn:** Find the smallest single refresh window that covers both complete hours. Return one row with refresh_start and refresh_end; the end is exclusive.
+
+<details><summary>Hint</summary>
+
+Use the earliest bucket start and one hour after the latest bucket start.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH late(measured) AS (VALUES
+  (timestamptz '2025-01-01 09:59+00'),
+  (timestamptz '2025-01-01 13:02+00')
+)
+SELECT time_bucket('1 hour', min(measured)) AS refresh_start,
+       time_bucket('1 hour', max(measured)) + interval '1 hour' AS refresh_end
+FROM late;
+```
+
+</details>
+
+## Hardcore: The repair window clips a late bucket
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Prepare a bounded refresh for a hypothetical correction**.
+
+Return one row per distinct affected hour as refresh_start and refresh_end. Include the whole bucket and sort by start. Do not request one giant window spanning the two events.
+
+## Full workshop
+
 The backfill trap: why a rollup can silently disagree with your raw data, and how to fix it.
 
 **Run it:** `npm run lesson 11` · ~11 min
@@ -87,24 +140,7 @@ SELECT
 
 The watermark is the boundary the refresh has reached. Everything before it is served from stored buckets; everything after it can be filled in live.
 
-> **Everyday analogy — A bookmark separates checked pages from new pages**
-
-```mermaid
-flowchart LR
-  OLD["Pages already summarized"] --> BOOKMARK["Bookmark"]
-  BOOKMARK --> NEW["New pages read directly"]
-  EDIT["Change an old page"] --> NOTE["Mark its summary as out of date"]
-  NOTE --> REDO["Redo that part of the summary"]
-  REDO --> OLD
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef warning fill:#3d2020,stroke:#f85149,color:#ffffff
-  class BOOKMARK main
-  class EDIT,NOTE warning
-```
-
-_Pages before the bookmark were already copied into your summary. New pages after it can still be read directly._
-
-> **Back to the database** The bookmark is the watermark, copied notes are stored aggregate buckets, and pages after it are the live raw tail. Editing an old page requires updating the copied summary.
+<details><summary>The watermark separates stored history from the live tail</summary>
 
 ```mermaid
 flowchart LR
@@ -123,7 +159,9 @@ flowchart LR
   class LATE,RAW,INVALID warning
 ```
 
-_A late write behind the watermark changes raw history but remains absent from the stored rollup until a refresh covers that bucket._
+A late write behind the watermark changes raw history but remains absent from the stored rollup until a refresh covers that bucket.
+
+</details>
 
 ```sql
 SELECT

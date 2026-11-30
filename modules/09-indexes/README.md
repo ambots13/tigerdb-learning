@@ -2,6 +2,53 @@
 
 # Module 09 · The index toolbox
 
+## Guided lab: Would a smaller index still cover the alert query?
+
+**Try it:** `npm run study 09` or select this module in the browser's Guided lab.
+
+A partial index contains only rows matching its WHERE clause. Imagine indexing temperatures above 25. A query may rely on that index alone for its matches only if its filter guarantees they are all in the index.
+
+**Predict:** Which of these samples would be missing from an index defined with temperature > 25?
+
+```sql
+WITH samples(temperature) AS (VALUES (24), (25), (26), (31))
+SELECT temperature, temperature > 25 AS in_index
+FROM samples ORDER BY temperature;
+```
+
+<details><summary>Read the result</summary>
+
+24 and 25 are absent. An alert for readings above 30 needs only indexed rows, but an alert starting at 25 would miss the boundary row. Eligibility does not guarantee the planner will choose the index.
+
+</details>
+
+**Your turn:** The new alert fires at 25 or higher. Using the sample values, return only the temperature values the new alert needs that the old index omits, in ascending order.
+
+<details><summary>Hint</summary>
+
+Combine the new predicate with the negation of the old one.
+
+</details>
+
+<details><summary>Compare with a solution</summary>
+
+```sql
+WITH samples(temperature) AS (VALUES (24), (25), (26), (31))
+SELECT temperature FROM samples
+WHERE temperature >= 25 AND NOT (temperature > 25)
+ORDER BY temperature;
+```
+
+</details>
+
+## Hardcore: A covering index still visits the heap
+
+Choose **Hardcore practice** in the browser to diagnose the sample and test a repair on changed inputs. For independent practice, go straight to **Field test: Check the index contract before promising a heap-free lookup**.
+
+Inventory the public.sensors primary index using pg_index. Return index_name, key_columns and included_columns as counts for the last two fields (one row).
+
+## Full workshop
+
 Every index type you can put on a hypertable, what each one costs, and when it wins.
 
 **Run it:** `npm run lesson 09` · ~12 min
@@ -210,25 +257,7 @@ A rough decision order:
 
 Then confirm with pg_stat_user_indexes and delete whatever nothing uses.
 
-> **Everyday analogy — Use a library catalog instead of checking every shelf**
-
-```mermaid
-flowchart TD
-  QUESTION["I need books by author Lee"] --> CATALOG["Open the author catalog"]
-  CATALOG --> CARD["Card says Shelf 7"]
-  CARD --> SHELF["Go straight to Shelf 7"]
-  WRONG["Catalog sorted only by book color"] --> SLOW["Does not help this question"]
-  classDef main fill:#332659,stroke:#d2a8ff,color:#ffffff
-  classDef good fill:#173b2a,stroke:#3fb950,color:#ffffff
-  classDef bad fill:#3d2020,stroke:#f85149,color:#ffffff
-  class CATALOG,CARD main
-  class SHELF good
-  class WRONG,SLOW bad
-```
-
-_A catalog helps only when it is organized around the question you ask._
-
-> **Back to the database** Books are table rows, shelves are table pages, and catalog cards are index entries. Different indexes are different catalog arrangements, so the query shape decides which catalog may help.
+<details><summary>Choose an index from the query shape</summary>
 
 ```mermaid
 flowchart TD
@@ -257,7 +286,9 @@ flowchart TD
   class VERIFY verify
 ```
 
-_Ask one question at a time. The result is a candidate, not a guarantee: always verify it with the real query plan._
+Ask one question at a time. The result is a candidate, not a guarantee: always verify it with the real query plan.
+
+</details>
 
 ```sql
 SELECT

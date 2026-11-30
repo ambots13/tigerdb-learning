@@ -6,6 +6,20 @@ WHERE sensor_id = 5
 GROUP BY sensor_id`;
 
 export default {
+  guide: {
+    question: 'Why did a query returning one row inspect ten?',
+    context: 'EXPLAIN ANALYZE executes a query and describes the work. Start at the scan, not at the top: output rows are the rows that survived a node, not necessarily all the rows it examined.',
+    predict: 'The input is the integers 1 through 10. How many pass the filter, and how many must the scan discard?',
+    sql: `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+SELECT n FROM generate_series(1, 10) AS s(n)
+WHERE n > 9;`,
+    read: 'On the Function Scan, actual rows=1 is the output. Rows Removed by Filter: 9 accounts for the rest. With loops=1, these figures describe one pass. For repeated nodes, actual rows is an average per loop.',
+    task: 'Move the cutoff to n > 6. Without EXPLAIN, write a query returning one row with kept and removed counts, as a cross-check on the scan.',
+    hint: 'Use count(*) FILTER (WHERE ...) twice on the same series, with complementary conditions.',
+    solution: `SELECT count(*) FILTER (WHERE n > 6) AS kept,
+       count(*) FILTER (WHERE n <= 6) AS removed
+FROM generate_series(1, 10) AS s(n);`,
+  },
   title: 'Reading query plans',
   duration: '13 min',
   summary: 'Learn to read EXPLAIN like a report: what the planner guessed, what really happened, and why they differ.',

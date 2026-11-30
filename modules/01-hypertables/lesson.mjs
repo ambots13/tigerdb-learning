@@ -1,4 +1,23 @@
 export default {
+  guide: {
+    needsReadings: true,
+    question: 'Where did yesterday’s readings go?',
+    context: 'The app writes to one table, readings. TimescaleDB stores its rows in smaller tables called chunks. A timestamp belongs to the chunk whose start it reaches but whose end it has not reached.',
+    predict: 'Two chunks meet at midnight. Which one owns a reading stamped exactly at midnight?',
+    sql: `SELECT chunk_name, range_start, range_end
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+ORDER BY range_start DESC
+LIMIT 3;`,
+    read: 'Compare the end of the second row to the start of the first. On the seeded fleet they touch. At that boundary the newer chunk owns the reading. A query restricted to the older interval can skip the newer chunk.',
+    task: 'Find the oldest chunk of readings. Return just chunk_name and range_start, one row.',
+    hint: 'Start with the same catalog rows. Which direction puts the earliest start first?',
+    solution: `SELECT chunk_name, range_start
+FROM timescaledb_information.chunks
+WHERE hypertable_name = 'readings'
+ORDER BY range_start
+LIMIT 1;`,
+  },
   title: 'Hypertables & chunks',
   duration: '8 min',
   summary: 'Create a hypertable, watch chunks appear, and see the planner skip the ones it does not need.',
